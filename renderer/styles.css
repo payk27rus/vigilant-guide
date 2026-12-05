@@ -49,7 +49,6 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .em-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px 12px;}
 .em-grid label{display:flex;flex-direction:column;gap:3px;font-size:9.5px;color:var(--text-dim);letter-spacing:.04em;text-transform:uppercase;min-width:0;}
 .em-grid label input,.em-grid label select{background:var(--void);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:11px;padding:6px 8px;border-radius:3px;width:100%;min-width:0;}
-.em-grid label input:focus,.em-grid label select:focus{outline:none;border-color:var(--amber-dim);}
 .em-footer{flex:0 0 auto;padding:12px 16px;border-top:1px solid var(--border);background:var(--panel2);display:flex;align-items:center;gap:10px;}
 .em-footer .em-hint{flex:1 1 auto;font-size:9.5px;color:var(--text-dimmer);line-height:1.4;}
 .em-footer button{padding:7px 14px;font-family:var(--mono);font-size:11px;border-radius:3px;cursor:pointer;letter-spacing:.04em;background:var(--amber);border:1px solid var(--amber);color:var(--void);font-weight:600;}
@@ -68,7 +67,6 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;heigh
 .param-name{font-size:11px;color:var(--text-dim);flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .param-row.active .param-name{color:var(--text);}
 
-/* Чистый график на всю высоту */
 .graph-wrap{position:relative;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--void);}
 .graph-canvas-holder{position:relative;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden;}
 canvas#chart{position:absolute;inset:0;display:block;width:100%;height:100%;}
@@ -100,20 +98,21 @@ canvas#chart{position:absolute;inset:0;display:block;width:100%;height:100%;}
 .readout-card .rc-val{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;}
 .readout-card .rc-unit{font-size:10px;color:var(--text-dimmer);margin-left:4px;}
 
-.tp-section{padding:10px 12px;display:flex;flex-direction:column;gap:8px;}
+/* Сетка таблиц */
+.tp-section{padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;}
 .tp-config{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;}
 .tp-config label{display:flex;align-items:center;gap:4px;font-size:9px;color:var(--text-dim);text-transform:uppercase;}
 .tp-config select,.tp-config input{flex:1;background:var(--void);border:1px solid var(--border);color:var(--text);font-size:10px;padding:3px;border-radius:2px;}
 .tp-config .tp-full{grid-column:1/-1;}
 
 /* Таблица с осями */
-.tp-chart-wrap { display: flex; gap: 4px; margin-top: 6px; }
-.tp-y-labels { display: flex; flex-direction: column; justify-content: space-between; font-size: 8px; color: var(--text-dim); text-align: right; width: 24px; padding-bottom: 16px; }
-.tp-grid-and-x { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.tp-x-labels { display: flex; justify-content: space-between; font-size: 8px; color: var(--text-dim); margin-top: 4px; padding: 0 2px; }
+.table-layout { display: flex; margin-top: 8px; width: 100%; }
+.y-axis { display: flex; flex-direction: column; justify-content: space-between; width: 26px; padding-bottom: 20px; font-size: 8.5px; color: var(--text-dim); text-align: right; padding-right: 4px; }
+.grid-area { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.x-axis { display: flex; justify-content: space-between; height: 20px; align-items: center; font-size: 8.5px; color: var(--text-dim); padding-top: 4px; }
 
-.tp-grid{display:grid;gap:1px;background:var(--border);border:1px solid var(--border);padding:1px;width:100%;font-size:9px;}
-.tp-cell{position:relative;background:#0e1218;aspect-ratio:1;display:flex;align-items:center;justify-content:center;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.9);cursor:pointer;border-radius:1px;}
+.grid{display:grid;gap:1px;background:var(--border);border:1px solid var(--border);padding:1px;width:100%;}
+.tp-cell{position:relative;background:#0e1218;aspect-ratio:1;display:flex;align-items:center;justify-content:center;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.9);cursor:pointer;border-radius:1px;font-size: 9px;}
 .tp-cell.on{box-shadow:0 0 0 2px var(--amber),0 0 8px rgba(255,176,32,.85);z-index:2;}
 
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1c1508;border:1px solid var(--amber-dim);color:var(--amber);padding:10px 20px;border-radius:4px;font-size:12px;z-index:10004;opacity:0;transition:opacity .3s;pointer-events:none;}
