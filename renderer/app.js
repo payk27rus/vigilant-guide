@@ -1,12 +1,9 @@
-/* ===== ПРЕДУСТАНОВКИ ===== */
-const ENGINE_PRESETS = {
-  custom: { label: '— Свой —', data: {} },
-  vaz21126: { label: 'ВАЗ 21126', data: { displacement:1.6, cylinders:4, injectorSize:250, fuelPressure:3.0 } },
-  '2jz-gte': { label: 'Toyota 2JZ-GTE', data: { displacement:3.0, cylinders:6, injectorSize:440, fuelPressure:3.0 } },
-  ls3: { label: 'GM LS3', data: { displacement:6.2, cylinders:8, injectorSize:440, fuelPressure:4.0 } }
-};
+/* ===== КОНФИГУРАЦИЯ ДВИГАТЕЛЯ ===== */
 const CONFIG_KEY = 'mlvlg_engine_config';
-const DEFAULT_CONFIG = { modelKey:'custom', injectorSize:630, fuelPressure:3.0, cylinders:4, displacement:2.0 };
+const DEFAULT_CONFIG = {
+  modelKey: 'custom', injectorSize: 440, fuelPressure: 3.0, cylinders: 4, displacement: 2.0,
+  aspiration: 'turbo', fuelType: '98', notes: ''
+};
 let ENGINE_CONFIG = JSON.parse(localStorage.getItem(CONFIG_KEY) || JSON.stringify(DEFAULT_CONFIG));
 
 /* ===== СОСТОЯНИЕ ===== */
@@ -23,19 +20,16 @@ let cylinderCount = ENGINE_CONFIG.cylinders;
 let fuelPressure = ENGINE_CONFIG.fuelPressure;
 let markerA = null, markerB = null;
 
-// Таблицы лога
 let tableXAxis = 'RPM', tableYAxis = 'MAP', tableCellChannelName = 'AFR';
-let tableAggMode = 'avg', tableBinsX = 10, tableBinsY = 10;
+let tableBinsX = 10, tableBinsY = 10;
 let tableAgg = null;
 
-// MS3 Таблицы
 let MS3_DATA = null;
 let ms3TableType = 've';
 
 const PAD = { top: 16, right: 14, bottom: 22, left: 14 };
-
-/* DOM */
 const $ = id => document.getElementById(id);
+
 const scrubber = $('scrubber'), curTimeEl = $('curTime'), totalTimeEl = $('totalTime'), playBtn = $('playBtn');
 const speedSelect = $('speedSelect'), paramsListEl = $('paramsList'), searchBox = $('searchBox');
 const readoutsListEl = $('readoutsList'), holder = $('canvasHolder'), canvas = $('chart'), ctx = canvas.getContext('2d');
@@ -58,8 +52,7 @@ function findFloatIndexForTime(t) {
   if (t >= DATA.time[N-1]) return N - 1;
   let lo = 0, hi = N - 1;
   while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (DATA.time[mid] <= t) lo = mid; else hi = mid; }
-  const t0 = DATA.time[lo], t1 = DATA.time[hi];
-  return t1 === t0 ? lo : lo + (t - t0) / (t1 - t0);
+  return DATA.time[hi] === DATA.time[lo] ? lo : lo + (t - DATA.time[lo]) / (DATA.time[hi] - DATA.time[lo]);
 }
 function interpolateTimeAt(fIdx) {
   if (N === 0) return 0;
@@ -77,23 +70,7 @@ function getInterpolatedValue(series, fIdx) {
   return v0 + (v1 - v0) * frac;
 }
 
-/* ===== РАСЧЁТЫ ===== */
-function calculateHP() {
-  if (N === 0) return 0;
-  const dutyS = DATA.series.find(s => s.name === 'Duty Cycle1');
-  const afrS = DATA.series.find(s => s.name === 'AFR');
-  if (!dutyS || !afrS) return 0;
-  const duty = getInterpolatedValue(dutyS, currentFloatIndex);
-  const afr = getInterpolatedValue(afrS, currentFloatIndex);
-  if (duty === null || afr === null || !isFinite(duty) || !isFinite(afr)) return 0;
-  const eff = injectorSize * Math.sqrt(fuelPressure / 3.0);
-  return Math.max(0, (cylinderCount * eff * ((duty / 100) * 60) / 1000) * 0.75 * afr * 0.34);
-}
-function calculateAirVolume() {
-  return { kgPerHour: 0, cfm: 0 }; // Заглушка, чтобы не ломать интерфейс
-}
-
-/* ===== ОТРИСОВКА ГРАФИКА ===== */
+/* ===== ГРАФИК ===== */
 function xForIndex(i, w) { return PAD.left + panOffset + (i / Math.max(1, N - 1)) * (w - PAD.left - PAD.right) * zoomFactor; }
 function yForVal(v, s, h) { return PAD.top + (h - PAD.top - PAD.bottom) * (1 - (v - s.min) / (s.max - s.min)); }
 function clampPan(w) { panOffset = Math.max(-((w - PAD.left - PAD.right) * zoomFactor - (w - PAD.left - PAD.right)), Math.min(0, panOffset)); }
@@ -108,12 +85,10 @@ function drawChart() {
     canvas.style.width = w+'px'; canvas.style.height = h+'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-
   ctx.clearRect(0, 0, w, h);
   clampPan(w);
 
-  const keys = [...active];
-  keys.forEach(key => {
+  [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
     ctx.beginPath(); ctx.strokeStyle = s.color; ctx.lineWidth = 1.4;
     let started = false;
@@ -140,7 +115,6 @@ function drawChart() {
   };
   drawMarker(markerA, '#4ec9ff', 'A');
   drawMarker(markerB, '#ff6b6b', 'B');
-
   drawOverview();
 }
 
@@ -152,7 +126,6 @@ function drawOverview() {
   const w = overview.width, h = overview.height;
   octx.clearRect(0, 0, w, h);
   if (N === 0) return;
-
   [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
     octx.beginPath(); octx.strokeStyle = s.color; octx.lineWidth = 1; octx.globalAlpha = 0.5;
@@ -164,14 +137,6 @@ function drawOverview() {
     octx.stroke();
   });
   octx.globalAlpha = 1.0;
-
-  if (zoomFactor > 1) {
-    const viewW = w / zoomFactor;
-    const normPan = -panOffset / ((w - PAD.left - PAD.right) * zoomFactor);
-    octx.strokeStyle = 'rgba(255,176,32,0.8)'; octx.lineWidth = 1;
-    octx.strokeRect(normPan * w, 0, viewW, h);
-    octx.fillStyle = 'rgba(255,176,32,0.1)'; octx.fillRect(normPan * w, 0, viewW, h);
-  }
 }
 
 function setFloatIndex(fIdx) {
@@ -185,54 +150,39 @@ function setFloatIndex(fIdx) {
   requestAnimationFrame(drawChart);
 }
 
-/* ===== UI КАНАЛОВ И ЗНАЧЕНИЙ ===== */
+/* ===== СПИСКИ И ЗНАЧЕНИЯ ===== */
 function renderParamsList(filter) {
   const f = (filter || '').toLowerCase();
   paramsListEl.innerHTML = '';
-  const cats = [];
-  DATA.series.forEach(s => { if (!cats.includes(s.category)) cats.push(s.category); });
-
-  cats.forEach(cat => {
-    const items = DATA.series.filter(s => s.category === cat && s.name.toLowerCase().includes(f));
-    if (!items.length) return;
-    const hdr = document.createElement('div');
-    hdr.className = 'cat-label'; hdr.textContent = cat;
-    paramsListEl.appendChild(hdr);
-
-    items.forEach(s => {
-      const row = document.createElement('div');
-      row.className = 'param-row' + (active.has(s.key) ? ' active' : '');
-      row.innerHTML = `<span class="swatch" style="background:${active.has(s.key)?s.color:'transparent'}; border-color:${active.has(s.key)?'transparent':s.color}"></span><span class="param-name">${s.name}</span><span class="param-unit">${s.unit || ''}</span>`;
-      row.onclick = () => {
-        active.has(s.key) ? active.delete(s.key) : active.add(s.key);
-        renderParamsList(searchBox.value); renderReadouts(); saveSession();
-      };
-      paramsListEl.appendChild(row);
-    });
+  DATA.series.filter(s => s.name.toLowerCase().includes(f)).forEach(s => {
+    const row = document.createElement('div');
+    row.className = 'param-row' + (active.has(s.key) ? ' active' : '');
+    row.innerHTML = `<span class="swatch" style="background:${active.has(s.key)?s.color:'transparent'}; border-color:${active.has(s.key)?'transparent':s.color}"></span><span class="param-name">${s.name}</span><span class="param-unit">${s.unit || ''}</span>`;
+    row.onclick = () => {
+      active.has(s.key) ? active.delete(s.key) : active.add(s.key);
+      renderParamsList(searchBox.value); renderReadouts();
+    };
+    paramsListEl.appendChild(row);
   });
 }
 
 function renderReadouts() {
   if (active.size === 0) { readoutsListEl.innerHTML = '<div class="readouts-empty">Выберите каналы слева.</div>'; return; }
-  const hp = calculateHP();
-  let html = `<div class="readout-card" style="border-left-color:#ff6b6b;"><div class="rc-top"><span class="rc-dot" style="background:#ff6b6b"></span>Мощность</div><div><span class="rc-val" style="color:#ff6b6b" data-calc="hp">${hp.toFixed(0)}</span><span class="rc-unit">л.с.</span></div></div>`;
+  let html = '';
   [...active].forEach(key => {
     const s = seriesByKey[key];
     html += `<div class="readout-card" style="border-left-color:${s.color}"><div class="rc-top"><span class="rc-dot" style="background:${s.color}"></span>${s.name}</div><div><span class="rc-val" style="color:${s.color}" data-readout-key="${key}">—</span></div></div>`;
   });
   readoutsListEl.innerHTML = html;
+  updateReadouts();
 }
 
 function updateReadouts() {
-  const hp = calculateHP();
-  const hpEl = readoutsListEl.querySelector('[data-calc="hp"]');
-  if(hpEl) hpEl.textContent = hp.toFixed(0);
   [...active].forEach(key => {
     const s = seriesByKey[key];
     const el = readoutsListEl.querySelector(`[data-readout-key="${key}"]`);
     if (el && s) el.textContent = fmtVal(getInterpolatedValue(s, currentFloatIndex), decideDigits(s));
   });
-  
   const abPanel = $('abPanel');
   if (markerA !== null && markerB !== null) {
     abPanel.style.opacity = '1';
@@ -292,7 +242,7 @@ function parseCSV(text) {
   const clean = s => s == null ? '' : String(s).trim().replace(/^"|"$/g, '');
   const lines = text.split(/\r?\n/).filter(l => l.trim());
   if (lines.length < 2) throw new Error('Файл пуст');
-  const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') && !lines[0].includes(',') ? ';' : ',');
+  const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') ? ';' : ',');
   const header = lines[0].split(delim).map(clean);
   const timeIdx = header.findIndex(h => /time/i.test(h));
   if (timeIdx === -1) throw new Error('Нет колонки Time');
@@ -302,7 +252,7 @@ function parseCSV(text) {
     const m = h.match(/^(.+?)\s*\(([^)]*)\)\s*$/);
     return { idx, name: m ? m[1] : h, unit: m ? m[2] : '' };
   }).filter(Boolean);
-  meta.forEach((m, i) => { data.series[i] = { key: 'p'+i, name: m.name, unit: m.unit, category: 'Imported', values: [] }; });
+  meta.forEach((m, i) => { data.series[i] = { key: 'p'+i, name: m.name, unit: m.unit, values: [] }; });
   for (let i = 1; i < lines.length; i++) {
     const cells = lines[i].split(delim);
     const t = parseFloat(clean(cells[timeIdx]));
@@ -317,6 +267,7 @@ function parseCSV(text) {
 }
 
 async function handleFileLoad(file) {
+  if (!file) return;
   try {
     let data;
     const ext = file.name.split('.').pop().toLowerCase();
@@ -345,55 +296,47 @@ async function handleFileLoad(file) {
     
     renderParamsList('');
     renderReadouts();
-    renderTableConfig(); 
+    renderTableConfig();
     recomputeTableAgg();
     setFloatIndex(0);
     showToast('Загружено: ' + file.name);
-    document.title = `MLVLG // ${file.name}`;
   } catch(e) {
-    console.error(e);
-    alert('Ошибка загрузки лога: ' + e.message);
+    alert('Ошибка: ' + e.message);
   }
 }
 
-/* ===== ЛОГИКА ТАБЛИЦЫ ЛОГА (Восстановлена) ===== */
+/* ===== ТАБЛИЦА ЛОГА ===== */
 function renderTableConfig() {
   const el = $('tpConfig'); if (!el || DATA.series.length === 0) return;
   const names = DATA.series.map(s => s.name).filter(Boolean);
   const mkOpts = (sel) => names.map(n => `<option value="${n}"${n === sel ? ' selected' : ''}>${n}</option>`).join('');
-  const cellChan = names.includes(tableCellChannelName) ? tableCellChannelName : (names.includes('AFR') ? 'AFR' : names[0]);
-  
   el.innerHTML = `
     <label><span class="lbl">X</span><select id="tpXSel">${mkOpts(tableXAxis)}</select></label>
     <label><span class="lbl">Y</span><select id="tpYSel">${mkOpts(tableYAxis)}</select></label>
-    <label class="tp-full"><span class="lbl">Значение в ячейке</span><select id="tpCellChan">${mkOpts(cellChan)}</select></label>
   `;
-  tableCellChannelName = cellChan;
   $('tpXSel').onchange = (e) => { tableXAxis = e.target.value; recomputeTableAgg(); };
   $('tpYSel').onchange = (e) => { tableYAxis = e.target.value; recomputeTableAgg(); };
-  $('tpCellChan').onchange = (e) => { tableCellChannelName = e.target.value; recomputeTableAgg(); };
 }
 
 function recomputeTableAgg() {
   const grid = $('tpGrid'); if (!grid) return;
-  if (N === 0 || !DATA.series.length) { tableAgg = null; grid.innerHTML=''; return; }
-  const xS = DATA.series.find(s => s.name === tableXAxis), yS = DATA.series.find(s => s.name === tableYAxis), cS = DATA.series.find(s => s.name === tableCellChannelName);
-  if (!xS || !yS || !cS) return;
+  if (N === 0 || !DATA.series.length) { grid.innerHTML=''; return; }
+  const xS = DATA.series.find(s => s.name === tableXAxis), yS = DATA.series.find(s => s.name === tableYAxis);
+  if (!xS || !yS) return;
 
   const xRange = { min: xS.min, max: xS.max }, yRange = { min: yS.min, max: yS.max };
-  const cells = Array.from({length: tableBinsY}, () => Array.from({length: tableBinsX}, () => ({ sum: 0, count: 0, min: Infinity, max: -Infinity })));
+  const cells = Array.from({length: tableBinsY}, () => Array.from({length: tableBinsX}, () => ({ sum: 0, count: 0 })));
   
   for (let i = 0; i < N; i++) {
-    const xv = xS.values[i], yv = yS.values[i], cv = cS.values[i];
-    if (xv === null || yv === null || cv === null) continue;
+    const xv = xS.values[i], yv = yS.values[i];
+    if (xv === null || yv === null) continue;
     const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - xRange.min) / (xRange.max - xRange.min)) * tableBinsX)));
     const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - yRange.min) / (yRange.max - yRange.min)) * tableBinsY)));
-    const cell = cells[yc][xc];
-    cell.sum += cv; cell.count++;
+    cells[yc][xc].sum++; cells[yc][xc].count = 1;
   }
   
-  tableAgg = { cells, channel: cS, xS, yS, xRange, yRange };
-  renderTableGrid(); updateActiveCell();
+  tableAgg = { cells, xS, yS, xRange, yRange };
+  renderTableGrid();
 }
 
 function renderTableGrid() {
@@ -404,14 +347,9 @@ function renderTableGrid() {
   
   for (let r = tableBinsY - 1; r >= 0; r--) {
     for (let c = 0; c < tableBinsX; c++) {
-      const d = tableAgg.cells[r][c];
       const cell = document.createElement('div');
       cell.className = 'tp-cell'; cell.dataset.x = c; cell.dataset.y = r;
-      if (d.count > 0) {
-        const v = d.sum / d.count;
-        cell.style.background = `hsl(${240 - (v / tableAgg.channel.max) * 240}, 60%, 40%)`;
-        cell.textContent = v.toFixed(1);
-      }
+      cell.style.background = tableAgg.cells[r][c].sum > 0 ? '#3b82f6' : '#0e1218';
       grid.appendChild(cell);
     }
   }
@@ -428,29 +366,33 @@ function updateActiveCell() {
   if (cell) cell.classList.add('on');
 }
 
-/* ===== MS3 PROJECT (.msq) ===== */
+/* ===== MSQ ПАРСЕР ===== */
 $('loadMsqBtn').onclick = () => $('msqInput').click();
 $('msqInput').onchange = async (e) => {
   if (!e.target.files.length) return;
   const file = e.target.files[0];
   try {
     const text = await file.text();
-    const parser = new DOMParser();
-    const xml = parser.parseFromString(text, "text/xml");
-    
-    const getTable = (name) => {
-      const node = xml.querySelector(`constant[name="${name}"]`);
-      if (!node) return null;
-      return node.textContent.split(',').map(Number);
+    // Ищем таблицы через регулярные выражения, так как MSQ может иметь разную структуру
+    const extract = (name) => {
+      const match = text.match(new RegExp(`name="${name}"[^>]*>([^<]+)<`, 'i')) || 
+                    text.match(new RegExp(`name="${name}"[^>]*/>`, 'i'));
+      if (!match) return null;
+      if (match[1]) return match[1].split(',').map(Number);
+      
+      // Если данные в атрибутах (старый формат)
+      const attrMatch = text.match(new RegExp(`name="${name}"[^>]*rows="(\\d+)"[^>]*cols="(\\d+)"`, 'i'));
+      if (attrMatch) return new Array(attrMatch[1] * attrMatch[2]).fill(0); 
+      return null;
     };
 
     MS3_DATA = {
-      ve: getTable('veTable1Tbl'),
-      afr: getTable('afrTable1Tbl'),
-      adv: getTable('advanceTable1Tbl')
+      ve: extract('veTable1Tbl') || extract('veTable1'),
+      afr: extract('afrTable1Tbl') || extract('afrTable1'),
+      adv: extract('advanceTable1Tbl') || extract('advanceTable1')
     };
-    if (!MS3_DATA.ve) throw new Error("Не удалось найти VE Table в файле MSQ");
     
+    if (!MS3_DATA.ve) throw new Error("Таблицы VE не найдены в файле MSQ");
     showToast("Прошивка MS3 загружена!");
     renderMs3Table();
   } catch(err) {
@@ -467,9 +409,8 @@ function renderMs3Table() {
   if (!MS3_DATA) return;
 
   const tableArr = MS3_DATA[ms3TableType];
-  if (!tableArr) { $('ms3Readout').textContent = "Эта таблица отсутствует в прошивке"; return; }
+  if (!tableArr) { $('ms3Readout').textContent = "Эта таблица отсутствует"; return; }
 
-  // В MS3 таблицы 16x16, данные идут построчно снизу вверх
   for (let r = 15; r >= 0; r--) {
     for (let c = 0; c < 16; c++) {
       const idx = r * 16 + c;
@@ -496,22 +437,63 @@ function updateMs3Cell() {
   const mapS = DATA.series.find(s => s.name === 'MAP');
   if (!rpmS || !mapS) return;
 
-  const rpm = getInterpolatedValue(rpmS, currentFloatIndex);
-  const map = getInterpolatedValue(mapS, currentFloatIndex);
-  if (rpm === null || map === null) return;
+  const rpm = getInterpolatedValue(rpmS, currentFloatIndex) || 0;
+  const map = getInterpolatedValue(mapS, currentFloatIndex) || 0;
 
-  // Грубый расчет ячейки (предполагая стандартную сетку MS3)
   const c = Math.min(15, Math.max(0, Math.floor((rpm / 7000) * 16)));
   const r = Math.min(15, Math.max(0, Math.floor((map / 250) * 16)));
 
   const cell = grid.querySelector(`.tp-cell[data-x="${c}"][data-y="${r}"]`);
   if (cell) {
     cell.classList.add('on');
-    $('ms3Readout').innerHTML = `Ячейка: <b>X=${c}, Y=${r}</b> | RPM: ${rpm.toFixed(0)}, MAP: ${map.toFixed(0)}<br>Значение в прошивке: <b>${cell.textContent}</b>`;
+    $('ms3Readout').innerHTML = `Ячейка: <b>X=${c}, Y=${r}</b> | RPM: ${rpm.toFixed(0)}, MAP: ${map.toFixed(0)}<br>Значение: <b>${cell.textContent}</b>`;
   }
 }
 
-/* ===== ВОСПРОИЗВЕДЕНИЕ И UI ===== */
+/* ===== ИИ АССИСТЕНТ ===== */
+$('aiBtn').onclick = () => {
+  if (N === 0) return showToast('Сначала загрузите лог!');
+  
+  const rpmS = DATA.series.find(s => s.name === 'RPM');
+  const mapS = DATA.series.find(s => s.name === 'MAP');
+  const afrS = DATA.series.find(s => s.name === 'AFR');
+  
+  let maxRpm = 0, maxMap = 0, afrAtMaxMap = 0;
+  if (rpmS) maxRpm = Math.max(...rpmS.values.filter(v => v !== null));
+  if (mapS) maxMap = Math.max(...mapS.values.filter(v => v !== null));
+  
+  const prompt = `Ты — профессиональный инженер-калибровщик ЭБУ. Проанализируй данные лога и настройки двигателя. Найди потенциальные проблемы (детонация, бедная/богатая смесь, выход за пределы карт).
+  
+  ### КОНФИГУРАЦИЯ ДВИГАТЕЛЯ:
+  - Объём: ${ENGINE_CONFIG.displacement}L
+  - Цилиндры: ${ENGINE_CONFIG.cylinders}
+  - Форсунки: ${injectorSize} cc/min
+  - Давление топлива: ${fuelPressure} бар
+  - Тип топлива: ${ENGINE_CONFIG.fuelType}
+  
+  ### СТАТИСТИКА ЛОГА:
+  - Всего записей: ${N}
+  - Длительность: ${DATA.time[N-1].toFixed(2)} сек
+  - Максимальные обороты (RPM): ${maxRpm.toFixed(0)}
+  - Максимальный наддув (MAP): ${maxMap.toFixed(0)} кПа
+  - Загружен ли файл прошивки MSQ: ${MS3_DATA ? 'Да' : 'Нет'}
+  
+  ### ВОПРОСЫ:
+  1. Безопасен ли данный лог для двигателя при текущей конфигурации?
+  2. На что обратить внимание при дальнейшей настройке?
+  3. Если есть подозрения на проблемы, как их исправить?`;
+
+  $('aiPrompt').value = prompt;
+  $('aiModal').classList.add('open');
+};
+$('aiCloseBtn').onclick = () => $('aiModal').classList.remove('open');
+$('aiCopyBtn').onclick = () => {
+  $('aiPrompt').select();
+  document.execCommand('copy');
+  showToast('Промпт скопирован! Вставьте его в ChatGPT/DeepSeek.');
+};
+
+/* ===== UI И УПРАВЛЕНИЕ ===== */
 function stopPlaying() { playing = false; playBtn.textContent = '▶'; if (playRAF) cancelAnimationFrame(playRAF); lastFrameTime = null; }
 function startPlaying() {
   if (N === 0) return;
@@ -548,13 +530,6 @@ window.onkeydown = (e) => {
   if (e.key === 'ArrowRight') { stopPlaying(); setFloatIndex(currentFloatIndex + (e.shiftKey ? 10 : 1)); }
 };
 
-$('exportBtn').onclick = () => {
-  if (N === 0) return showToast('Нет данных');
-  const link = document.createElement('a');
-  link.download = `MLVLG_Export_${Date.now()}.png`;
-  link.href = canvas.toDataURL('image/png'); link.click();
-};
-
 // Табы
 document.querySelectorAll('.ro-tab').forEach(tab => {
   tab.onclick = () => {
@@ -567,13 +542,18 @@ document.querySelectorAll('.ro-tab').forEach(tab => {
   };
 });
 
-/* ===== ЗАГРУЗКА ЧЕРЕЗ ELECTRON / БРАУЗЕР ===== */
+/* ===== ЗАГРУЗКА ФАЙЛОВ ===== */
 async function openLogDialog() {
   if (window.electronAPI && window.electronAPI.isElectron) {
-    const path = await window.electronAPI.pickFile();
-    if (path) {
-      const f = await window.electronAPI.readFile(path);
-      handleFileLoad(new File([f.buffer], f.name));
+    try {
+      const path = await window.electronAPI.pickFile();
+      if (path) {
+        const f = await window.electronAPI.readFile(path);
+        if (f && f.buffer) handleFileLoad(new File([f.buffer], f.name));
+      }
+    } catch(e) {
+      alert("Ошибка диалога: " + e.message);
+      $('fileInput').click(); // Fallback
     }
   } else $('fileInput').click();
 }
@@ -581,20 +561,21 @@ $('loadBtn').onclick = openLogDialog;
 $('emptyLoadBtn').onclick = openLogDialog;
 $('fileInput').onchange = (e) => { if (e.target.files.length > 0) handleFileLoad(e.target.files[0]); };
 
+if (window.electronAPI && window.electronAPI.isElectron) {
+  window.electronAPI.onTriggerOpen(openLogDialog);
+}
+
 /* Drag and Drop */
-let dragDepth = 0;
-const dropOverlay = document.createElement('div');
-Object.assign(dropOverlay.style, { position: 'fixed', inset: '0', display: 'none', zIndex: '9999', alignItems: 'center', justifyContent: 'center', background: 'rgba(10,12,16,0.9)', color: '#ffb020', border: '2px dashed #ffb020', fontSize: '20px' });
-dropOverlay.textContent = 'ОТПУСТИТЕ ФАЙЛ';
-document.body.appendChild(dropOverlay);
-window.ondragenter = (e) => { e.preventDefault(); dragDepth++; dropOverlay.style.display = 'flex'; };
 window.ondragover = (e) => e.preventDefault();
-window.ondragleave = (e) => { e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; dropOverlay.style.display = 'none'; } };
 window.ondrop = (e) => {
-  e.preventDefault(); dragDepth = 0; dropOverlay.style.display = 'none';
+  e.preventDefault();
   if (e.dataTransfer.files.length > 0) {
-    if (e.dataTransfer.files[0].name.endsWith('.msq')) $('msqInput').files = e.dataTransfer.files, $('msqInput').onchange();
-    else handleFileLoad(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files[0].name.endsWith('.msq')) {
+      $('msqInput').files = e.dataTransfer.files;
+      $('msqInput').onchange({target: $('msqInput')});
+    } else {
+      handleFileLoad(e.dataTransfer.files[0]);
+    }
   }
 };
 
@@ -612,6 +593,35 @@ holder.onwheel = (e) => {
   drawChart();
 };
 holder.ondblclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; drawChart(); };
+
+/* Настройки Двигателя (Drawer) */
+function openEngineDrawer() {
+  const emBody = $('emBody');
+  emBody.innerHTML = `
+    <div class="em-section">
+      <div class="em-section-title">Параметры</div>
+      <div class="em-grid">
+        <label>Объём, л <input type="number" id="cfgDisp" step="0.1" value="${ENGINE_CONFIG.displacement}"></label>
+        <label>Цилиндров <input type="number" id="cfgCyl" value="${ENGINE_CONFIG.cylinders}"></label>
+        <label>Форсунки (cc) <input type="number" id="cfgInj" value="${injectorSize}"></label>
+        <label>Давление (бар) <input type="number" id="cfgPress" step="0.1" value="${fuelPressure}"></label>
+      </div>
+    </div>
+  `;
+  $('engineOverlay').classList.add('open'); $('engineModal').classList.add('open');
+}
+$('configIndicator').onclick = openEngineDrawer;
+$('emCloseBtn').onclick = () => { $('engineOverlay').classList.remove('open'); $('engineModal').classList.remove('open'); };
+$('engineOverlay').onclick = $('emCloseBtn').onclick;
+
+$('emSaveBtn').onclick = () => {
+  ENGINE_CONFIG.displacement = parseFloat($('cfgDisp').value) || 2.0;
+  ENGINE_CONFIG.cylinders = parseInt($('cfgCyl').value) || 4;
+  injectorSize = parseFloat($('cfgInj').value) || 440;
+  fuelPressure = parseFloat($('cfgPress').value) || 3.0;
+  localStorage.setItem(CONFIG_KEY, JSON.stringify(ENGINE_CONFIG));
+  showToast('Настройки сохранены'); $('emCloseBtn').click();
+};
 
 window.onresize = () => requestAnimationFrame(drawChart);
 renderParamsList('');
