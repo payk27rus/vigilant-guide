@@ -26,6 +26,7 @@ const scrubber = $('scrubber'), curTimeEl = $('curTime'), totalTimeEl = $('total
 const speedSelect = $('speedSelect'), paramsListEl = $('paramsList'), searchBox = $('searchBox');
 const readoutsListEl = $('readoutsList'), holder = $('canvasHolder'), canvas = $('chart'), ctx = canvas.getContext('2d');
 const tooltip = $('tooltip'), emptyState = $('emptyState');
+const panSlider = $('panSlider'), panSliderWrap = $('panSliderWrap');
 
 function showToast(text) {
   const el = $('toast'); if(!el) return;
@@ -62,6 +63,22 @@ function getInterpolatedValue(series, fIdx) {
 function xForIndex(i, w) { return PAD.left + panOffset + (i / Math.max(1, N - 1)) * (w - PAD.left - PAD.right) * zoomFactor; }
 function yForVal(v, s, h) { return PAD.top + (h - PAD.top - PAD.bottom) * (1 - (v - s.min) / (s.max - s.min || 1)); }
 
+function updatePanSlider(w) {
+  if (zoomFactor <= 1) {
+    panSliderWrap.style.display = 'none';
+    return;
+  }
+  panSliderWrap.style.display = 'flex';
+  const usableW = w - PAD.left - PAD.right;
+  const zoomedW = usableW * zoomFactor;
+  const maxPan = zoomedW - usableW;
+  
+  // panOffset меняется от 0 до -maxPan
+  // Нам нужно конвертировать это в 0..100 для ползунка
+  const percent = maxPan > 0 ? (-panOffset / maxPan) * 100 : 0;
+  panSlider.value = percent;
+}
+
 function clampPan(w) { 
   const usableW = w - PAD.left - PAD.right;
   const zoomedW = usableW * zoomFactor;
@@ -70,6 +87,7 @@ function clampPan(w) {
   } else {
     panOffset = Math.max(-(zoomedW - usableW), Math.min(0, panOffset));
   }
+  updatePanSlider(w);
 }
 
 function drawChart() {
@@ -103,7 +121,6 @@ function drawChart() {
     ctx.stroke();
   });
 
-  // Плавный курсор
   const px = xForIndex(currentFloatIndex, w);
   ctx.strokeStyle = 'rgba(255,176,32,0.8)'; 
   ctx.lineWidth = 1.2; 
@@ -114,7 +131,6 @@ function drawChart() {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Точки движутся синхронно с курсором за счет дробного индекса
   [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
     const val = getInterpolatedValue(s, currentFloatIndex);
@@ -295,7 +311,7 @@ async function handleFileLoad(file) {
   }
 }
 
-/* ===== ТАБЛИЦА ЛОГА (С Осями) ===== */
+/* ===== ТАБЛИЦА ЛОГА ===== */
 function renderTableConfig() {
   const el = $('tpConfig'); if (!el || DATA.series.length === 0) return;
   const names = DATA.series.map(s => s.name).filter(Boolean);
@@ -345,21 +361,29 @@ function renderTableGrid() {
       const d = tableAgg.cells[r][c];
       const cell = document.createElement('div');
       cell.className = 'tp-cell'; cell.dataset.x = c; cell.dataset.y = r;
+      
+      const xVal = tableAgg.xS.min + (tableAgg.xSpan / tableBinsX) * (c + 0.5);
+      const yVal = tableAgg.yS.min + (tableAgg.ySpan / tableBinsY) * (r + 0.5);
+
       if (d.count > 0) {
         const val = d.sum / d.count;
         cell.style.background = `hsl(${240 - ((val - tableAgg.zS.min) / zSpan) * 240}, 60%, 40%)`;
         cell.textContent = val.toFixed(1);
-      } else cell.style.background = '#0e1218';
+        // Добавляем подсказку при наведении
+        cell.title = `X (${tableXAxis}): ${xVal.toFixed(1)}\nY (${tableYAxis}): ${yVal.toFixed(1)}\nZ (${tableCellChannelName}): ${val.toFixed(2)}`;
+      } else {
+        cell.style.background = '#0e1218';
+        cell.title = `X (${tableXAxis}): ${xVal.toFixed(1)}\nY (${tableYAxis}): ${yVal.toFixed(1)}\nНет данных`;
+      }
       grid.appendChild(cell);
     }
   }
 
-  // Отрисовка осей (от мин до макс)
   const xAxisEl = $('logXAxis');
   const yAxisEl = $('logYAxis');
   if (xAxisEl) {
     let html = '';
-    for(let c=0; c<=tableBinsX; c+=2) { // Каждое второе значение для компактности
+    for(let c=0; c<=tableBinsX; c+=2) {
       let val = tableAgg.xS.min + (tableAgg.xSpan / tableBinsX) * c;
       html += `<span>${val.toFixed(0)}</span>`;
     }
@@ -389,7 +413,7 @@ function updateActiveCell() {
   if (cell) cell.classList.add('on');
 }
 
-/* ===== MSQ ПАРСЕР (С осями) ===== */
+/* ===== MSQ ПАРСЕР ===== */
 function extractMSQTable(text, tableName) {
     let regex = new RegExp(`<constant[^>]*name="${tableName}"[^>]*>([\\s\\S]*?)<\\/constant>`, 'i');
     let match = text.match(regex);
@@ -409,7 +433,6 @@ $('msqInput').onchange = async (e) => {
     const afr = extractMSQTable(text, 'afrTable1Tbl') || extractMSQTable(text, 'afrTable1');
     const adv = extractMSQTable(text, 'advanceTable1Tbl') || extractMSQTable(text, 'advanceTable1');
     
-    // Пытаемся извлечь оси RPM и MAP из MSQ
     const rpmBins = extractMSQTable(text, 'veTable1RpmBins') || extractMSQTable(text, 'rpmBins') || [500,800,1100,1400,1700,2000,2300,2600,3000,3500,4000,4500,5000,5500,6000,7000];
     const mapBins = extractMSQTable(text, 'veTable1MapBins') || extractMSQTable(text, 'mapBins') || [20,30,40,50,60,70,80,90,100,110,120,140,160,180,200,250];
 
@@ -440,17 +463,21 @@ function renderMs3Table() {
       else if (ms3TableType === 'afr') cell.style.background = `hsl(${240 - (val/20)*240}, 60%, 40%)`;
       else cell.style.background = `hsl(${240 - (val/50)*240}, 60%, 40%)`;
       cell.textContent = val.toFixed(1);
+      
+      const xVal = MS3_DATA.rpmBins[c];
+      const yVal = MS3_DATA.mapBins[r];
+      cell.title = `Обороты (RPM): ${xVal}\nНаддув (MAP): ${yVal} кПа\nЗначение: ${val.toFixed(2)}`;
+
       grid.appendChild(cell);
     }
   }
 
-  // Отрисовка осей MS3
   const xAxisEl = $('ms3XAxis');
   const yAxisEl = $('ms3YAxis');
   if (xAxisEl && MS3_DATA.rpmBins) {
     let html = '';
     MS3_DATA.rpmBins.forEach((val, i) => {
-      if (i % 2 === 0) html += `<span>${val}</span>`; // Каждое второе для компактности
+      if (i % 2 === 0) html += `<span>${val}</span>`;
     });
     xAxisEl.innerHTML = html;
   }
@@ -475,7 +502,6 @@ function updateMs3Cell() {
   const rpm = getInterpolatedValue(rpmS, currentFloatIndex) || 0;
   const map = getInterpolatedValue(mapS, currentFloatIndex) || 0;
   
-  // Ищем ближайшую ячейку по RPM и MAP в таблицах MS3
   let c = 0, r = 0;
   if (MS3_DATA.rpmBins) {
     let minDiff = Infinity;
@@ -491,7 +517,7 @@ function updateMs3Cell() {
     r = Math.min(15, Math.max(0, Math.floor((map / 250) * 16)));
   }
 
-  const cell = grid.querySelector(`.tp-cell[data-x="${c}"][data-y="${15-r}"]`); // Инверсия Y для DOM
+  const cell = grid.querySelector(`.tp-cell[data-x="${c}"][data-y="${15-r}"]`);
   if (cell) {
     cell.classList.add('on');
     $('ms3Readout').innerHTML = `Ячейка: <b>X=${c}, Y=${15-r}</b> | RPM: ${rpm.toFixed(0)}, MAP: ${map.toFixed(0)}<br>Значение: <b>${cell.textContent}</b>`;
@@ -607,6 +633,7 @@ window.ondrop = (e) => {
   }
 };
 
+/* ===== ИСПРАВЛЕННЫЙ ЗУМ И ПАНОРАМИРОВАНИЕ ===== */
 holder.addEventListener('wheel', (e) => {
   if (N === 0) return;
   e.preventDefault(); 
@@ -641,6 +668,21 @@ $('zoomOutBtn').onclick = () => {
 };
 $('zoomResetBtn').onclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; requestAnimationFrame(drawChart); };
 
+/* ===== ПОЛЗУНОК ПРОКРУТКИ ГРАФИКА ===== */
+panSlider.oninput = () => {
+  if (N === 0) return;
+  const rect = holder.getBoundingClientRect();
+  const usableW = rect.width - PAD.left - PAD.right;
+  const zoomedW = usableW * zoomFactor;
+  const maxPan = zoomedW - usableW;
+  
+  // panOffset должен быть от 0 до -maxPan
+  panOffset = -(panSlider.value / 100) * maxPan;
+  
+  requestAnimationFrame(drawChart);
+};
+
+/* ===== МЕНЮ НАСТРОЕК ===== */
 function openEngineDrawer() {
   const emBody = $('emBody');
   emBody.innerHTML = `
