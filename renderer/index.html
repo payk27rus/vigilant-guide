@@ -17,13 +17,6 @@
       <div class="title-meta" id="metaInfo">—</div>
     </div>
   </div>
-  <div class="ro-pane" data-pane="table">
-      <div class="tp-section">
-        <div class="tp-config" id="tpConfig"></div>
-        <div class="tp-grid-wrap"><div class="tp-grid" id="tpGrid"></div></div>
-        <div class="tp-readout" id="tpReadout">—</div>
-      </div>
-    </div>
   <div class="scrub-row">
     <button class="play-btn" id="loadBtn" title="Загрузить лог">📁</button>
     <input type="file" id="fileInput" accept=".mlg,.csv,.json" style="display:none;">
@@ -40,11 +33,14 @@
     <input type="range" id="scrubber" min="0" max="0" step="0.001" value="0">
     
     <select class="speed-select" id="speedSelect">
+      <option value="0.0001">0.0001×</option>
       <option value="0.001">0.001×</option>
       <option value="0.025">0.025×</option>
       <option value="0.25">0.25×</option>
+      <option value="0.5">0.5×</option>
       <option value="1">1×</option>
       <option value="5" selected>5×</option>
+      <option value="12.5">12.5×</option>
       <option value="30">30×</option>
     </select>
     
