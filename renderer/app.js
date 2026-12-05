@@ -20,14 +20,10 @@ let cylinderCount = ENGINE_CONFIG.cylinders;
 let fuelPressure = ENGINE_CONFIG.fuelPressure;
 let markerA = null, markerB = null;
 
-// Таблицы лога (теперь 3 переменные: X, Y, Z)
 let tableXAxis = 'RPM', tableYAxis = 'MAP', tableCellChannelName = 'AFR';
 let tableBinsX = 10, tableBinsY = 10;
 let tableAgg = null;
-
-// MS3 Таблицы
-let MS3_DATA = null;
-let ms3TableType = 've';
+let MS3_DATA = null, ms3TableType = 've';
 
 const PAD = { top: 16, right: 14, bottom: 22, left: 14 };
 const $ = id => document.getElementById(id);
@@ -80,6 +76,7 @@ function clampPan(w) { panOffset = Math.max(-((w - PAD.left - PAD.right) * zoomF
 function drawChart() {
   const rect = holder.getBoundingClientRect();
   const w = rect.width, h = rect.height;
+  if (w === 0 || h === 0) return;
   const dpr = window.devicePixelRatio || 1;
   
   if (canvas.width !== w*dpr || canvas.height !== h*dpr) {
@@ -90,9 +87,15 @@ function drawChart() {
   ctx.clearRect(0, 0, w, h);
   clampPan(w);
 
+  // 1. Рисуем цветные линии
   [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
-    ctx.beginPath(); ctx.strokeStyle = s.color; ctx.lineWidth = 1.4;
+    ctx.beginPath(); 
+    ctx.strokeStyle = s.color; 
+    ctx.lineWidth = 1.5;
+    // Легкое свечение линиям
+    ctx.shadowColor = s.color; 
+    ctx.shadowBlur = 3;
     let started = false;
     for (let i = 0; i < N; i += Math.max(1, Math.floor(N / (w * 2)))) {
       const v = s.values[i];
@@ -101,13 +104,36 @@ function drawChart() {
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     }
     ctx.stroke();
+    ctx.shadowBlur = 0; // Сброс свечения
   });
 
+  // 2. Линия текущего времени
   const px = xForIndex(currentFloatIndex, w);
   ctx.strokeStyle = 'rgba(255,176,32,0.8)'; ctx.lineWidth = 1; ctx.setLineDash([3,3]);
   ctx.beginPath(); ctx.moveTo(px, PAD.top); ctx.lineTo(px, h - PAD.bottom); ctx.stroke();
   ctx.setLineDash([]);
 
+  // 3. Точки отслеживания на активных графиках
+  [...active].forEach(key => {
+    const s = seriesByKey[key]; if(!s) return;
+    const val = getInterpolatedValue(s, currentFloatIndex);
+    if (val !== null) {
+      const y = yForVal(val, s, h);
+      // Внутренняя цветная точка
+      ctx.beginPath();
+      ctx.fillStyle = s.color;
+      ctx.arc(px, y, 4, 0, Math.PI * 2); 
+      ctx.fill();
+      // Белая обводка для контраста
+      ctx.beginPath();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.arc(px, y, 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  });
+
+  // 4. Метки A/B
   const drawMarker = (fIdx, color, label) => {
     if (fIdx === null) return;
     const mx = xForIndex(fIdx, w);
@@ -117,11 +143,13 @@ function drawChart() {
   };
   drawMarker(markerA, '#4ec9ff', 'A');
   drawMarker(markerB, '#ff6b6b', 'B');
+  
   drawOverview();
 }
 
 function drawOverview() {
   const rect = overview.getBoundingClientRect();
+  if (rect.width === 0 || rect.height === 0) return;
   if (overview.width !== rect.width || overview.height !== rect.height) {
     overview.width = rect.width; overview.height = rect.height;
   }
@@ -162,7 +190,9 @@ function renderParamsList(filter) {
     row.innerHTML = `<span class="swatch" style="background:${active.has(s.key)?s.color:'transparent'}; border-color:${active.has(s.key)?'transparent':s.color}"></span><span class="param-name">${s.name}</span><span class="param-unit">${s.unit || ''}</span>`;
     row.onclick = () => {
       active.has(s.key) ? active.delete(s.key) : active.add(s.key);
-      renderParamsList(searchBox.value); renderReadouts();
+      renderParamsList(searchBox.value); 
+      renderReadouts();
+      requestAnimationFrame(drawChart);
     };
     paramsListEl.appendChild(row);
   });
@@ -185,13 +215,6 @@ function updateReadouts() {
     const el = readoutsListEl.querySelector(`[data-readout-key="${key}"]`);
     if (el && s) el.textContent = fmtVal(getInterpolatedValue(s, currentFloatIndex), decideDigits(s));
   });
-  const abPanel = $('abPanel');
-  if (markerA !== null && markerB !== null) {
-    abPanel.style.opacity = '1';
-    $('valA').textContent = interpolateTimeAt(markerA).toFixed(2) + 's';
-    $('valB').textContent = interpolateTimeAt(markerB).toFixed(2) + 's';
-    $('deltaVal').textContent = `Δt = ${Math.abs(interpolateTimeAt(markerB) - interpolateTimeAt(markerA)).toFixed(3)}s`;
-  } else { abPanel.style.opacity = '0'; }
 }
 
 /* ===== ПАРСИНГ ЛОГОВ ===== */
@@ -313,16 +336,13 @@ async function handleFileLoad(file) {
   }
 }
 
-/* ===== ТАБЛИЦА ЛОГА (3 ПЕРЕМЕННЫЕ) ===== */
+/* ===== ТАБЛИЦА ЛОГА ===== */
 function renderTableConfig() {
   const el = $('tpConfig'); if (!el || DATA.series.length === 0) return;
   const names = DATA.series.map(s => s.name).filter(Boolean);
   const mkOpts = (sel) => names.map(n => `<option value="${n}"${n === sel ? ' selected' : ''}>${n}</option>`).join('');
   
-  // Устанавливаем дефолтное значение для Z, если текущее недоступно
-  if (!names.includes(tableCellChannelName)) {
-    tableCellChannelName = names.includes('AFR') ? 'AFR' : (names[1] || names[0]);
-  }
+  if (!names.includes(tableCellChannelName)) tableCellChannelName = names.includes('AFR') ? 'AFR' : (names[1] || names[0]);
 
   el.innerHTML = `
     <label><span class="lbl">Ось X</span><select id="tpXSel">${mkOpts(tableXAxis)}</select></label>
@@ -337,124 +357,82 @@ function renderTableConfig() {
 function recomputeTableAgg() {
   const grid = $('tpGrid'); if (!grid) return;
   if (N === 0 || !DATA.series.length) { grid.innerHTML=''; return; }
-  
-  const xS = DATA.series.find(s => s.name === tableXAxis);
-  const yS = DATA.series.find(s => s.name === tableYAxis);
-  const zS = DATA.series.find(s => s.name === tableCellChannelName);
-  
-  if (!xS || !yS || !zS) { grid.innerHTML = ''; return; }
+  const xS = DATA.series.find(s => s.name === tableXAxis), yS = DATA.series.find(s => s.name === tableYAxis), zS = DATA.series.find(s => s.name === tableCellChannelName);
+  if (!xS || !yS || !zS) return;
 
-  const xRange = { min: xS.min, max: xS.max };
-  const yRange = { min: yS.min, max: yS.max };
-  
-  // Защита от деления на ноль (если параметр не менялся)
-  const xSpan = xRange.max - xRange.min || 1;
-  const ySpan = yRange.max - yRange.min || 1;
-  
+  const xSpan = xS.max - xS.min || 1, ySpan = yS.max - yS.min || 1;
   const cells = Array.from({length: tableBinsY}, () => Array.from({length: tableBinsX}, () => ({ sum: 0, count: 0 })));
   
   for (let i = 0; i < N; i++) {
     const xv = xS.values[i], yv = yS.values[i], zv = zS.values[i];
     if (xv === null || yv === null || zv === null) continue;
-    
-    const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - xRange.min) / xSpan) * tableBinsX)));
-    const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - yRange.min) / ySpan) * tableBinsY)));
-    
-    if (isNaN(xc) || isNaN(yc)) continue; // Дополнительная защита
-    
-    cells[yc][xc].sum += zv; 
-    cells[yc][xc].count++;
+    const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - xS.min) / xSpan) * tableBinsX)));
+    const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - yS.min) / ySpan) * tableBinsY)));
+    if (isNaN(xc) || isNaN(yc)) continue;
+    cells[yc][xc].sum += zv; cells[yc][xc].count++;
   }
-  
-  tableAgg = { cells, xS, yS, zS, xRange, yRange, xSpan, ySpan };
+  tableAgg = { cells, xS, yS, zS, xSpan, ySpan };
   renderTableGrid();
-  updateActiveCell();
 }
 
 function renderTableGrid() {
-  const grid = $('tpGrid'); if (!grid) return;
+  const grid = $('tpGrid'); if (!grid || !tableAgg) return;
   grid.style.gridTemplateColumns = `repeat(${tableBinsX}, 1fr)`;
   grid.innerHTML = '';
-  if (!tableAgg) return;
-  
-  const zMin = tableAgg.zS.min;
-  const zMax = tableAgg.zS.max;
-  const zSpan = zMax - zMin || 1;
+  const zSpan = tableAgg.zS.max - tableAgg.zS.min || 1;
 
   for (let r = tableBinsY - 1; r >= 0; r--) {
     for (let c = 0; c < tableBinsX; c++) {
       const d = tableAgg.cells[r][c];
       const cell = document.createElement('div');
       cell.className = 'tp-cell'; cell.dataset.x = c; cell.dataset.y = r;
-      
       if (d.count > 0) {
         const val = d.sum / d.count;
-        const pct = (val - zMin) / zSpan;
-        cell.style.background = `hsl(${240 - pct * 240}, 60%, 40%)`;
+        cell.style.background = `hsl(${240 - ((val - tableAgg.zS.min) / zSpan) * 240}, 60%, 40%)`;
         cell.textContent = val.toFixed(1);
-      } else {
-        cell.style.background = '#0e1218';
-      }
+      } else cell.style.background = '#0e1218';
       grid.appendChild(cell);
     }
   }
+  updateActiveCell();
 }
 
 function updateActiveCell() {
   const grid = $('tpGrid'); if (!grid || !tableAgg) return;
   grid.querySelectorAll('.on').forEach(c => c.classList.remove('on'));
-  
-  const xv = getInterpolatedValue(tableAgg.xS, currentFloatIndex);
-  const yv = getInterpolatedValue(tableAgg.yS, currentFloatIndex);
+  const xv = getInterpolatedValue(tableAgg.xS, currentFloatIndex), yv = getInterpolatedValue(tableAgg.yS, currentFloatIndex);
   if (xv === null || yv === null) return;
-  
-  const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - tableAgg.xRange.min) / tableAgg.xSpan) * tableBinsX)));
-  const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - tableAgg.yRange.min) / tableAgg.ySpan) * tableBinsY)));
-  
+  const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - tableAgg.xS.min) / tableAgg.xSpan) * tableBinsX)));
+  const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - tableAgg.yS.min) / tableAgg.ySpan) * tableBinsY)));
   if (isNaN(xc) || isNaN(yc)) return;
-  
   const cell = grid.querySelector(`.tp-cell[data-x="${xc}"][data-y="${yc}"]`);
   if (cell) cell.classList.add('on');
 }
 
-/* ===== MSQ ПАРСЕР (ИСПРАВЛЕН) ===== */
+/* ===== MSQ ПАРСЕР ===== */
 function extractMSQTable(text, tableName) {
-    // 1. Стандартный формат XML: <constant name="..." ...>1,2,3</constant>
     let regex = new RegExp(`<constant[^>]*name="${tableName}"[^>]*>([\\s\\S]*?)<\\/constant>`, 'i');
     let match = text.match(regex);
-    if (match && match[1]) {
-        return match[1].split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
-    }
-    
-    // 2. Формат с атрибутом value: <constant name="..." value="1,2,3" />
+    if (match && match[1]) return match[1].split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
     regex = new RegExp(`<constant[^>]*name="${tableName}"[^>]*value="([^"]+)"`, 'i');
     match = text.match(regex);
-    if (match && match[1]) {
-        return match[1].split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
-    }
-
+    if (match && match[1]) return match[1].split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
     return null;
 }
 
 $('loadMsqBtn').onclick = () => $('msqInput').click();
 $('msqInput').onchange = async (e) => {
   if (!e.target.files.length) return;
-  const file = e.target.files[0];
   try {
-    const text = await file.text();
-    
+    const text = await e.target.files[0].text();
     const ve = extractMSQTable(text, 'veTable1Tbl') || extractMSQTable(text, 'veTable1');
     const afr = extractMSQTable(text, 'afrTable1Tbl') || extractMSQTable(text, 'afrTable1');
     const adv = extractMSQTable(text, 'advanceTable1Tbl') || extractMSQTable(text, 'advanceTable1');
-    
     MS3_DATA = { ve, afr, adv };
-    
-    if (!MS3_DATA.ve) throw new Error("Таблицы VE не найдены в файле MSQ. Убедитесь, что это файл TunerStudio.");
+    if (!MS3_DATA.ve) throw new Error("Таблицы VE не найдены в файле MSQ.");
     showToast("Прошивка MS3 загружена!");
     renderMs3Table();
-  } catch(err) {
-    alert("Ошибка MSQ: " + err.message);
-  }
+  } catch(err) { alert("Ошибка MSQ: " + err.message); }
 };
 
 $('ms3TableSelect').onchange = (e) => { ms3TableType = e.target.value; renderMs3Table(); };
@@ -464,22 +442,18 @@ function renderMs3Table() {
   grid.style.gridTemplateColumns = `repeat(16, 1fr)`;
   grid.innerHTML = '';
   if (!MS3_DATA) return;
-
   const tableArr = MS3_DATA[ms3TableType];
-  if (!tableArr) { $('ms3Readout').textContent = "Эта таблица отсутствует в прошивке"; return; }
+  if (!tableArr) { $('ms3Readout').textContent = "Эта таблица отсутствует"; return; }
 
-  // В MS3 обычно 16x16
   for (let r = 15; r >= 0; r--) {
     for (let c = 0; c < 16; c++) {
       const idx = r * 16 + c;
       const val = tableArr[idx] || 0;
       const cell = document.createElement('div');
       cell.className = 'tp-cell'; cell.dataset.x = c; cell.dataset.y = r;
-      
       if (ms3TableType === 've') cell.style.background = `hsl(${240 - (val/150)*240}, 60%, 40%)`;
       else if (ms3TableType === 'afr') cell.style.background = `hsl(${240 - (val/20)*240}, 60%, 40%)`;
       else cell.style.background = `hsl(${240 - (val/50)*240}, 60%, 40%)`;
-      
       cell.textContent = val.toFixed(1);
       grid.appendChild(cell);
     }
@@ -490,32 +464,25 @@ function renderMs3Table() {
 function updateMs3Cell() {
   const grid = $('ms3Grid'); if (!grid || !MS3_DATA || N === 0) return;
   grid.querySelectorAll('.on').forEach(c => c.classList.remove('on'));
-  
   const rpmS = DATA.series.find(s => s.name === 'RPM');
   const mapS = DATA.series.find(s => s.name === 'MAP');
   if (!rpmS || !mapS) return;
-
   const rpm = getInterpolatedValue(rpmS, currentFloatIndex) || 0;
   const map = getInterpolatedValue(mapS, currentFloatIndex) || 0;
-
-  // Приблизительный расчет ячейки (зависит от настроек шкал в конкретной прошивке)
   const c = Math.min(15, Math.max(0, Math.floor((rpm / 7000) * 16)));
   const r = Math.min(15, Math.max(0, Math.floor((map / 250) * 16)));
-
   const cell = grid.querySelector(`.tp-cell[data-x="${c}"][data-y="${r}"]`);
   if (cell) {
     cell.classList.add('on');
-    $('ms3Readout').innerHTML = `Ячейка: <b>X=${c}, Y=${r}</b> | RPM: ${rpm.toFixed(0)}, MAP: ${map.toFixed(0)}<br>Значение в прошивке: <b>${cell.textContent}</b>`;
+    $('ms3Readout').innerHTML = `Ячейка: <b>X=${c}, Y=${r}</b> | RPM: ${rpm.toFixed(0)}, MAP: ${map.toFixed(0)}<br>Значение: <b>${cell.textContent}</b>`;
   }
 }
 
 /* ===== ИИ АССИСТЕНТ ===== */
 $('aiBtn').onclick = () => {
   if (N === 0) return showToast('Сначала загрузите лог!');
-  
   const rpmS = DATA.series.find(s => s.name === 'RPM');
   const mapS = DATA.series.find(s => s.name === 'MAP');
-  
   let maxRpm = 0, maxMap = 0;
   if (rpmS) maxRpm = Math.max(...rpmS.values.filter(v => v !== null && isFinite(v)));
   if (mapS) maxMap = Math.max(...mapS.values.filter(v => v !== null && isFinite(v)));
@@ -534,10 +501,9 @@ $('aiBtn').onclick = () => {
 - Длительность: ${DATA.time[N-1].toFixed(2)} сек
 - Максимальные обороты (RPM): ${maxRpm.toFixed(0)}
 - Максимальный наддув (MAP): ${maxMap.toFixed(0)} кПа
-- Загружен ли файл прошивки MSQ: ${MS3_DATA ? 'Да' : 'Нет'}
 
 ### ВОПРОСЫ:
-1. Безопасен ли данный лог для двигателя при текущей конфигурации?
+1. Безопасен ли данный лог для двигателя?
 2. На что обратить внимание при дальнейшей настройке?
 3. Если есть подозрения на проблемы, как их исправить?`;
 
@@ -545,11 +511,7 @@ $('aiBtn').onclick = () => {
   $('aiModal').classList.add('open');
 };
 $('aiCloseBtn').onclick = () => $('aiModal').classList.remove('open');
-$('aiCopyBtn').onclick = () => {
-  $('aiPrompt').select();
-  document.execCommand('copy');
-  showToast('Промпт скопирован! Вставьте его в ChatGPT/DeepSeek.');
-};
+$('aiCopyBtn').onclick = () => { $('aiPrompt').select(); document.execCommand('copy'); showToast('Скопировано!'); };
 
 /* ===== UI И УПРАВЛЕНИЕ ===== */
 function stopPlaying() { playing = false; playBtn.textContent = '▶'; if (playRAF) cancelAnimationFrame(playRAF); lastFrameTime = null; }
@@ -573,25 +535,24 @@ function playTick(ts) {
 }
 
 playBtn.onclick = () => {
-  if (playing) {
-    stopPlaying();
-  } else {
-    // Если ползунок в самом конце, сбрасываем на начало
-    if (currentFloatIndex >= N - 1) setFloatIndex(0);
-    startPlaying();
-  }
+  if (playing) { stopPlaying(); } 
+  else { if (currentFloatIndex >= N - 1) setFloatIndex(0); startPlaying(); }
 };
+$('prevBtn').onclick = () => { stopPlaying(); setFloatIndex(currentFloatIndex - 1); };
+$('nextBtn').onclick = () => { stopPlaying(); setFloatIndex(currentFloatIndex + 1); };
+$('loopBtn').onclick = () => { loopPlayback = !loopPlayback; $('loopBtn').classList.toggle('on', loopPlayback); };
+scrubber.oninput = () => { stopPlaying(); setFloatIndex(parseFloat(scrubber.value)); };
+searchBox.oninput = () => renderParamsList(searchBox.value);
 
 window.onkeydown = (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-  if (e.code === 'Space') { e.preventDefault(); playing ? stopPlaying() : startPlaying(); }
-  if (e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф') { markerA = currentFloatIndex; updateReadouts(); drawChart(); }
-  if (e.key === 'b' || e.key === 'B' || e.key === 'и' || e.key === 'И') { markerB = currentFloatIndex; updateReadouts(); drawChart(); }
+  if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
+  if (e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф') { markerA = currentFloatIndex; requestAnimationFrame(drawChart); }
+  if (e.key === 'b' || e.key === 'B' || e.key === 'и' || e.key === 'И') { markerB = currentFloatIndex; requestAnimationFrame(drawChart); }
   if (e.key === 'ArrowLeft') { stopPlaying(); setFloatIndex(currentFloatIndex - (e.shiftKey ? 10 : 1)); }
   if (e.key === 'ArrowRight') { stopPlaying(); setFloatIndex(currentFloatIndex + (e.shiftKey ? 10 : 1)); }
 };
 
-// Табы
 document.querySelectorAll('.ro-tab').forEach(tab => {
   tab.onclick = () => {
     document.querySelectorAll('.ro-tab').forEach(t => t.classList.remove('active'));
@@ -603,7 +564,6 @@ document.querySelectorAll('.ro-tab').forEach(tab => {
   };
 });
 
-/* ===== ЗАГРУЗКА ФАЙЛОВ ===== */
 async function openLogDialog() {
   if (window.electronAPI && window.electronAPI.isElectron) {
     try {
@@ -612,21 +572,13 @@ async function openLogDialog() {
         const f = await window.electronAPI.readFile(path);
         if (f && f.buffer) handleFileLoad(new File([f.buffer], f.name));
       }
-    } catch(e) {
-      alert("Ошибка диалога: " + e.message);
-      $('fileInput').click(); 
-    }
+    } catch(e) { alert("Ошибка диалога: " + e.message); }
   } else $('fileInput').click();
 }
 $('loadBtn').onclick = openLogDialog;
 $('emptyLoadBtn').onclick = openLogDialog;
 $('fileInput').onchange = (e) => { if (e.target.files.length > 0) handleFileLoad(e.target.files[0]); };
 
-if (window.electronAPI && window.electronAPI.isElectron) {
-  window.electronAPI.onTriggerOpen(openLogDialog);
-}
-
-/* Drag and Drop */
 window.ondragover = (e) => e.preventDefault();
 window.ondrop = (e) => {
   e.preventDefault();
@@ -634,33 +586,53 @@ window.ondrop = (e) => {
     if (e.dataTransfer.files[0].name.endsWith('.msq')) {
       $('msqInput').files = e.dataTransfer.files;
       $('msqInput').onchange({target: $('msqInput')});
-    } else {
-      handleFileLoad(e.dataTransfer.files[0]);
-    }
+    } else handleFileLoad(e.dataTransfer.files[0]);
   }
 };
 
-/* Зум */
-holder.onwheel = (e) => {
-  if (N === 0) return; e.preventDefault();
+/* ===== ИСПРАВЛЕННЫЙ ЗУМ И ПАНОРАМИРОВАНИЕ ===== */
+holder.addEventListener('wheel', (e) => {
+  if (N === 0) return;
+  e.preventDefault(); // Блокируем прокрутку страницы
+  
   const rect = holder.getBoundingClientRect();
-  const oldZoom = zoomFactor;
-  zoomFactor = Math.max(1, Math.min(30, zoomFactor * (e.deltaY > 0 ? 0.85 : 1.15)));
   const mouseX = e.clientX - rect.left;
-  const norm = (mouseX - PAD.left - panOffset) / ((rect.width - PAD.left - PAD.right) * oldZoom);
-  panOffset = mouseX - PAD.left - norm * (rect.width - PAD.left - PAD.right) * zoomFactor;
+  const oldZoom = zoomFactor;
+  
+  // Масштаб
+  zoomFactor = Math.max(1, Math.min(50, zoomFactor * (e.deltaY > 0 ? 0.85 : 1.15)));
+  
+  // Корректировка смещения, чтобы мышка оставалась на том же месте
+  const usableW = rect.width - PAD.left - PAD.right;
+  const norm = (mouseX - PAD.left - panOffset) / (usableW * oldZoom);
+  panOffset = mouseX - PAD.left - norm * usableW * zoomFactor;
+  
   clampPan(rect.width);
   $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×';
-  drawChart();
-};
-holder.ondblclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; drawChart(); };
+  requestAnimationFrame(drawChart);
+}, { passive: false });
 
-/* Настройки Двигателя (Drawer) */
+holder.ondblclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; requestAnimationFrame(drawChart); };
+
+$('zoomInBtn').onclick = () => { 
+  zoomFactor = Math.min(50, zoomFactor * 1.4); 
+  $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×'; 
+  requestAnimationFrame(drawChart); 
+};
+$('zoomOutBtn').onclick = () => { 
+  zoomFactor = Math.max(1, zoomFactor / 1.4); 
+  if (zoomFactor === 1) panOffset = 0;
+  $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×'; 
+  requestAnimationFrame(drawChart); 
+};
+$('zoomResetBtn').onclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; requestAnimationFrame(drawChart); };
+
+/* ===== ВЫДВИЖНОЕ МЕНЮ (Drawer) ===== */
 function openEngineDrawer() {
   const emBody = $('emBody');
   emBody.innerHTML = `
     <div class="em-section">
-      <div class="em-section-title">Параметры</div>
+      <div class="em-section-title">Настройки двигателя</div>
       <div class="em-grid">
         <label>Объём, л <input type="number" id="cfgDisp" step="0.1" value="${ENGINE_CONFIG.displacement}"></label>
         <label>Цилиндров <input type="number" id="cfgCyl" value="${ENGINE_CONFIG.cylinders}"></label>
@@ -668,10 +640,19 @@ function openEngineDrawer() {
         <label>Давление (бар) <input type="number" id="cfgPress" step="0.1" value="${fuelPressure}"></label>
       </div>
     </div>
+    <div class="em-section">
+      <div class="em-section-title">Отображение</div>
+      <div class="em-grid">
+         <label style="grid-column: 1/-1; flex-direction: row; align-items: center; gap: 10px; text-transform: none; font-size: 12px;">
+            <input type="checkbox" id="cfgShowPoints" checked style="width: 16px; height: 16px;"> Показывать точки на графике
+         </label>
+      </div>
+    </div>
   `;
   $('engineOverlay').classList.add('open'); $('engineModal').classList.add('open');
 }
-$('configIndicator').onclick = openEngineDrawer;
+
+$('menuBtn').onclick = openEngineDrawer;
 $('emCloseBtn').onclick = () => { $('engineOverlay').classList.remove('open'); $('engineModal').classList.remove('open'); };
 $('engineOverlay').onclick = $('emCloseBtn').onclick;
 
@@ -681,7 +662,8 @@ $('emSaveBtn').onclick = () => {
   injectorSize = parseFloat($('cfgInj').value) || 440;
   fuelPressure = parseFloat($('cfgPress').value) || 3.0;
   localStorage.setItem(CONFIG_KEY, JSON.stringify(ENGINE_CONFIG));
-  showToast('Настройки сохранены'); $('emCloseBtn').click();
+  showToast('Настройки сохранены'); 
+  $('emCloseBtn').click();
 };
 
 window.onresize = () => requestAnimationFrame(drawChart);
