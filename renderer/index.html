@@ -20,6 +20,10 @@
   <div class="scrub-row">
     <button class="play-btn" id="loadBtn" title="Загрузить MLG или CSV">📁</button>
     <input type="file" id="fileInput" accept=".mlg,.csv,.json" style="display:none;">
+    
+    <button class="play-btn" id="loadMsqBtn" title="Загрузить проект MS3 (.msq)">📦 MSQ</button>
+    <input type="file" id="msqInput" accept=".msq" style="display:none;">
+
     <button class="play-btn" id="prevBtn" title="Шаг назад (←)">⏮</button>
     <button class="play-btn" id="playBtn" title="Воспроизведение / пауза (пробел)">▶</button>
     <button class="play-btn" id="nextBtn" title="Шаг вперёд (→)">⏭</button>
@@ -94,7 +98,6 @@
         <div id="noChannelsMsg" style="display:none;"><b>Каналы не выбраны</b><br>выберите параметры слева</div>
       </div>
     </div>
-    <!-- Мини-карта (Overview) -->
     <div class="overview-wrap">
       <canvas id="overview"></canvas>
     </div>
@@ -103,23 +106,13 @@
   <div class="readouts">
     <div class="ro-tabs">
       <button class="ro-tab active" data-tab="values">Значения</button>
-      <button class="ro-tab" data-tab="table">Таблица</button>
+      <button class="ro-tab" data-tab="table">Таблица (Лог)</button>
+      <button class="ro-tab" data-tab="ms3">Таблица (Прошивка)</button>
     </div>
 
     <div class="ro-pane active" data-pane="values">
       <div id="configPanel"></div>
       <div id="readoutsList"></div>
-      <div class="param-filters" id="paramFilters">
-        <div class="pf-hdr" id="pfHdr">
-          <span class="pf-caret">▸</span>
-          <span>Фильтры</span>
-          <span class="pf-count" id="pfCount"></span>
-        </div>
-        <div class="pf-body">
-          <div class="pf-list" id="pfList"></div>
-          <div class="pf-empty" id="pfEmpty">Выберите каналы слева, отметьте здесь и задайте min/max.</div>
-        </div>
-      </div>
     </div>
 
     <div class="ro-pane" data-pane="table">
@@ -132,6 +125,22 @@
         </div>
         <div class="tp-grid-wrap"><div class="tp-grid" id="tpGrid"></div></div>
         <div class="tp-readout" id="tpReadout">—</div>
+      </div>
+    </div>
+
+    <div class="ro-pane" data-pane="ms3">
+      <div class="tp-section">
+        <div class="tp-config">
+          <label class="tp-full"><span class="lbl">Таблица MS3</span>
+            <select id="ms3TableSelect">
+              <option value="ve">VE Table 1</option>
+              <option value="afr">AFR Target</option>
+              <option value="adv">Ignition Advance</option>
+            </select>
+          </label>
+        </div>
+        <div class="tp-grid-wrap"><div class="tp-grid" id="ms3Grid" style="max-width:100%;"></div></div>
+        <div class="tp-readout" id="ms3Readout">Файл прошивки не загружен</div>
       </div>
     </div>
   </div>
