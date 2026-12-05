@@ -30,7 +30,8 @@
     <button class="play-btn" id="loopBtn" title="Цикл">🔁</button>
     
     <div class="time-readout"><span id="curTime">0.0000s</span> <span class="total">/ <span id="totalTime">0.0000s</span></span></div>
-    <input type="range" id="scrubber" min="0" max="0" step="0.001" value="0">
+    
+    <input type="range" id="scrubber" min="0" max="0" step="any" value="0">
     
     <select class="speed-select" id="speedSelect">
       <option value="0.0001">0.0001×</option>
@@ -47,38 +48,32 @@
     <div class="speed-select" id="zoomIndicator" style="cursor:default;min-width:64px;text-align:center;">1.0×</div>
     <button class="play-btn" id="exportBtn" title="Сохранить PNG">📷</button>
     <button class="play-btn" id="aiBtn" title="ИИ Анализ" style="color:#4ec9ff; border-color:#4ec9ff;">✨ AI</button>
-    
-    <!-- Новая кнопка выдвижного меню -->
     <button class="play-btn" id="menuBtn" title="Меню настроек" style="background:#1c1508; color:#ffb020; border-color:#7a5a1e;">☰ Меню</button>
   </div>
 </header>
 
-<!-- Выдвижное меню справа -->
 <div class="em-overlay" id="engineOverlay"></div>
 <div class="em-modal" id="engineModal">
   <div class="em-hdr">
-    <div class="em-title"><span class="dot"></span>Настройки и Конфигурация</div>
+    <div class="em-title"><span class="dot"></span>Настройки</div>
     <div class="em-btns">
       <button class="em-icon-btn" id="emCloseBtn" title="Закрыть">✕</button>
     </div>
   </div>
-  <div class="em-body" id="emBody">
-    <!-- Сюда JS будет вставлять форму -->
-  </div>
+  <div class="em-body" id="emBody"></div>
   <div class="em-footer">
-    <div class="em-hint">Настройки двигателя и датчиков.</div>
+    <div class="em-hint">Настройки двигателя.</div>
     <button class="em-save" id="emSaveBtn">Применить</button>
   </div>
 </div>
 
-<!-- AI Модалка -->
 <div class="ai-modal" id="aiModal">
   <div class="ai-hdr">
-    <span>✨ ИИ-Анализ лога и конфигурации</span>
+    <span>✨ ИИ-Анализ</span>
     <button class="em-icon-btn" id="aiCloseBtn">✕</button>
   </div>
   <div class="ai-body">
-    <div style="font-size:12px;color:var(--text-dim);">Скопируйте этот промпт и отправьте в ChatGPT / DeepSeek для детального разбора:</div>
+    <div style="font-size:12px;color:var(--text-dim);">Скопируйте этот промпт в ChatGPT / DeepSeek:</div>
     <textarea id="aiPrompt" readonly></textarea>
   </div>
   <div class="ai-footer">
@@ -101,13 +96,6 @@
         <button class="zoom-btn reset" id="zoomResetBtn">1×</button>
       </div>
       <div class="tooltip" id="tooltip"></div>
-      
-      <div class="ab-panel" id="abPanel">
-        <div>A: <span id="valA">—</span></div>
-        <div>B: <span id="valB">—</span></div>
-        <div class="ab-delta">Δ: <span id="deltaVal">—</span></div>
-      </div>
-
       <div class="empty-state" id="emptyState">
         <div id="emptyStateContent">
           <b>Данные не загружены</b>
@@ -115,9 +103,6 @@
           <button id="emptyLoadBtn">Открыть файл</button>
         </div>
       </div>
-    </div>
-    <div class="overview-wrap">
-      <canvas id="overview"></canvas>
     </div>
   </div>
 
@@ -135,7 +120,15 @@
     <div class="ro-pane" data-pane="table">
       <div class="tp-section">
         <div class="tp-config" id="tpConfig"></div>
-        <div class="tp-grid-wrap"><div class="tp-grid" id="tpGrid"></div></div>
+        
+        <!-- Обертка таблицы лога с осями -->
+        <div class="table-layout">
+          <div class="y-axis" id="logYAxis"></div>
+          <div class="grid-area">
+            <div class="grid" id="tpGrid"></div>
+            <div class="x-axis" id="logXAxis"></div>
+          </div>
+        </div>
         <div class="tp-readout" id="tpReadout">—</div>
       </div>
     </div>
@@ -151,7 +144,15 @@
             </select>
           </label>
         </div>
-        <div class="tp-grid-wrap"><div class="tp-grid" id="ms3Grid" style="max-width:100%;"></div></div>
+        
+        <!-- Обертка таблицы MS3 с осями -->
+        <div class="table-layout">
+          <div class="y-axis" id="ms3YAxis"></div>
+          <div class="grid-area">
+            <div class="grid" id="ms3Grid"></div>
+            <div class="x-axis" id="ms3XAxis"></div>
+          </div>
+        </div>
         <div class="tp-readout" id="ms3Readout">Файл прошивки не загружен</div>
       </div>
     </div>
