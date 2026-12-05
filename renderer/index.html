@@ -47,23 +47,26 @@
     <div class="speed-select" id="zoomIndicator" style="cursor:default;min-width:64px;text-align:center;">1.0×</div>
     <button class="play-btn" id="exportBtn" title="Сохранить PNG">📷</button>
     <button class="play-btn" id="aiBtn" title="ИИ Анализ" style="color:#4ec9ff; border-color:#4ec9ff;">✨ AI</button>
-    <div class="cfg-indicator" id="configIndicator" title="Настройки двигателя">⚙ Конфиг</div>
+    
+    <!-- Новая кнопка выдвижного меню -->
+    <button class="play-btn" id="menuBtn" title="Меню настроек" style="background:#1c1508; color:#ffb020; border-color:#7a5a1e;">☰ Меню</button>
   </div>
 </header>
 
-<!-- Drawer Настроек Двигателя -->
+<!-- Выдвижное меню справа -->
 <div class="em-overlay" id="engineOverlay"></div>
 <div class="em-modal" id="engineModal">
   <div class="em-hdr">
-    <div class="em-title"><span class="dot"></span>Конфигурация двигателя</div>
+    <div class="em-title"><span class="dot"></span>Настройки и Конфигурация</div>
     <div class="em-btns">
-      <button class="em-icon-btn" id="emResetBtn" title="Сбросить">↺</button>
       <button class="em-icon-btn" id="emCloseBtn" title="Закрыть">✕</button>
     </div>
   </div>
-  <div class="em-body" id="emBody"></div>
+  <div class="em-body" id="emBody">
+    <!-- Сюда JS будет вставлять форму -->
+  </div>
   <div class="em-footer">
-    <div class="em-hint">Настройки сохраняются.</div>
+    <div class="em-hint">Настройки двигателя и датчиков.</div>
     <button class="em-save" id="emSaveBtn">Применить</button>
   </div>
 </div>
@@ -98,7 +101,6 @@
         <button class="zoom-btn reset" id="zoomResetBtn">1×</button>
       </div>
       <div class="tooltip" id="tooltip"></div>
-      <div class="zoom-hint" id="zoomHint">A/B — метки · ← → перемотка</div>
       
       <div class="ab-panel" id="abPanel">
         <div>A: <span id="valA">—</span></div>
