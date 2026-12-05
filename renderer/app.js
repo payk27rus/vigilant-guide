@@ -1,25 +1,13 @@
-/* ===== ПРЕДУСТАНОВКИ ДВИГАТЕЛЕЙ ===== */
+/* ===== ПРЕДУСТАНОВКИ ===== */
 const ENGINE_PRESETS = {
   custom: { label: '— Свой —', data: {} },
-  vaz21126: { label: 'ВАЗ 21126 (Приора 1.6 16V)', data: { displacement:1.6, cylinders:4, aspiration:'na', throttleSize:52, injectorSize:250, fuelPressure:3.0, fuelType:'95', pistonBore:82, compressionRatio:11.0 } },
-  '3sgte-celica': { label: 'Toyota 3S-GTE', data: { displacement:2.0, cylinders:4, aspiration:'turbo', throttleSize:60, injectorSize:540, fuelPressure:3.0, fuelType:'98', pistonBore:86, compressionRatio:9.0 } },
-  '4g63t': { label: 'Mitsubishi 4G63T', data: { displacement:2.0, cylinders:4, aspiration:'turbo', throttleSize:60, injectorSize:450, fuelPressure:3.0, fuelType:'98', pistonBore:85, compressionRatio:8.5 } },
-  ej205: { label: 'Subaru EJ205', data: { displacement:2.0, cylinders:4, aspiration:'turbo', throttleSize:60, injectorSize:440, fuelPressure:3.0, fuelType:'98', pistonBore:92, compressionRatio:8.0 } },
-  '2jz-gte': { label: 'Toyota 2JZ-GTE', data: { displacement:3.0, cylinders:6, aspiration:'turbo', throttleSize:65, injectorSize:440, fuelPressure:3.0, fuelType:'98', pistonBore:86, compressionRatio:8.5 } },
-  ls3: { label: 'GM LS3 (6.2 V8)', data: { displacement:6.2, cylinders:8, aspiration:'na', throttleSize:90, injectorSize:440, fuelPressure:4.0, fuelType:'95', pistonBore:103.25, compressionRatio:10.7 } }
+  vaz21126: { label: 'ВАЗ 21126', data: { displacement:1.6, cylinders:4, injectorSize:250, fuelPressure:3.0 } },
+  '2jz-gte': { label: 'Toyota 2JZ-GTE', data: { displacement:3.0, cylinders:6, injectorSize:440, fuelPressure:3.0 } },
+  ls3: { label: 'GM LS3', data: { displacement:6.2, cylinders:8, injectorSize:440, fuelPressure:4.0 } }
 };
-
 const CONFIG_KEY = 'mlvlg_engine_config';
-const DEFAULT_CONFIG = {
-  modelKey:'custom', throttleSize:60, camIntakeLift:10.0, camIntakeDuration:260,
-  camExhaustLift:10.0, camExhaustDuration:260, injectorSize:630, fuelPressure:3.0, 
-  fuelType:'95', ecuModel:'', pistonBore:82, compressionRatio:9.5, 
-  displacement:2.0, aspiration:'turbo', cylinders:4, notes:''
-};
-let ENGINE_CONFIG = (() => {
-  try { return Object.assign({}, DEFAULT_CONFIG, JSON.parse(localStorage.getItem(CONFIG_KEY) || '{}')); }
-  catch(e) { return Object.assign({}, DEFAULT_CONFIG); }
-})();
+const DEFAULT_CONFIG = { modelKey:'custom', injectorSize:630, fuelPressure:3.0, cylinders:4, displacement:2.0 };
+let ENGINE_CONFIG = JSON.parse(localStorage.getItem(CONFIG_KEY) || JSON.stringify(DEFAULT_CONFIG));
 
 /* ===== СОСТОЯНИЕ ===== */
 let DATA = { time: [], series: [] };
@@ -27,17 +15,22 @@ let N = 0;
 let seriesByKey = {};
 let active = new Set();
 let currentFloatIndex = 0;
-let hoverIndex = null, playing = false;
-let loopPlayback = false;
+let playing = false, loopPlayback = false;
 let playRAF = null, lastFrameTime = null;
 let zoomFactor = 1, panOffset = 0;
 let injectorSize = ENGINE_CONFIG.injectorSize;
 let cylinderCount = ENGINE_CONFIG.cylinders;
 let fuelPressure = ENGINE_CONFIG.fuelPressure;
 let markerA = null, markerB = null;
+
+// Таблицы лога
 let tableXAxis = 'RPM', tableYAxis = 'MAP', tableCellChannelName = 'AFR';
 let tableAggMode = 'avg', tableBinsX = 10, tableBinsY = 10;
 let tableAgg = null;
+
+// MS3 Таблицы
+let MS3_DATA = null;
+let ms3TableType = 've';
 
 const PAD = { top: 16, right: 14, bottom: 22, left: 14 };
 
@@ -57,13 +50,6 @@ function showToast(text) {
 }
 function fmtVal(v, digits) { return (v===null||v===undefined||isNaN(v)) ? '—' : v.toFixed(digits!==undefined?digits:1); }
 function decideDigits(s) { const span = s.max - s.min; return span < 3 ? 2 : span < 50 ? 1 : 0; }
-function buildOptions(list, sel) {
-  return list.map(o => {
-    const val = typeof o === 'object' ? o[0] : o;
-    const lbl = typeof o === 'object' ? o[1] : (o || '—');
-    return `<option value="${val}"${val === sel ? ' selected' : ''}>${lbl}</option>`;
-  }).join('');
-}
 
 /* ===== ИНТЕРПОЛЯЦИЯ ===== */
 function findFloatIndexForTime(t) {
@@ -104,30 +90,10 @@ function calculateHP() {
   return Math.max(0, (cylinderCount * eff * ((duty / 100) * 60) / 1000) * 0.75 * afr * 0.34);
 }
 function calculateAirVolume() {
-  if (N === 0) return { kgPerHour: 0, cfm: 0 };
-  const dutyS = DATA.series.find(s => s.name === 'Duty Cycle1');
-  const afrS = DATA.series.find(s => s.name === 'AFR');
-  if (!dutyS || !afrS) return { kgPerHour: 0, cfm: 0 };
-  const mapS = DATA.series.find(s => s.name === 'MAP');
-  const matS = DATA.series.find(s => s.name === 'MAT');
-  const duty = getInterpolatedValue(dutyS, currentFloatIndex);
-  const afr = getInterpolatedValue(afrS, currentFloatIndex);
-  const mapV = mapS ? getInterpolatedValue(mapS, currentFloatIndex) : 100;
-  const matV = matS ? getInterpolatedValue(matS, currentFloatIndex) : 25;
-  const map = (mapV === null) ? 100 : mapV;
-  const mat = (matV === null) ? 25 : matV;
-  if (duty === null || afr === null || !isFinite(duty) || !isFinite(afr)) return { kgPerHour: 0, cfm: 0 };
-  const eff = injectorSize * Math.sqrt(fuelPressure / 3.0);
-  const totalFuel = eff * cylinderCount * (duty / 100);
-  const fuelG = totalFuel * 0.735;
-  const airG = fuelG * afr;
-  const airKgH = (airG * 60) / 1000;
-  const k = mat + 273.15;
-  const density = (map * 1000) / (287 * k);
-  return { kgPerHour: airKgH, cfm: (airG / density) * 0.0353147 };
+  return { kgPerHour: 0, cfm: 0 }; // Заглушка, чтобы не ломать интерфейс
 }
 
-/* ===== ОТРИСОВКА ===== */
+/* ===== ОТРИСОВКА ГРАФИКА ===== */
 function xForIndex(i, w) { return PAD.left + panOffset + (i / Math.max(1, N - 1)) * (w - PAD.left - PAD.right) * zoomFactor; }
 function yForVal(v, s, h) { return PAD.top + (h - PAD.top - PAD.bottom) * (1 - (v - s.min) / (s.max - s.min)); }
 function clampPan(w) { panOffset = Math.max(-((w - PAD.left - PAD.right) * zoomFactor - (w - PAD.left - PAD.right)), Math.min(0, panOffset)); }
@@ -164,14 +130,6 @@ function drawChart() {
   ctx.strokeStyle = 'rgba(255,176,32,0.8)'; ctx.lineWidth = 1; ctx.setLineDash([3,3]);
   ctx.beginPath(); ctx.moveTo(px, PAD.top); ctx.lineTo(px, h - PAD.bottom); ctx.stroke();
   ctx.setLineDash([]);
-  
-  keys.forEach(key => {
-    const v = getInterpolatedValue(seriesByKey[key], currentFloatIndex);
-    if (v !== null) {
-      ctx.beginPath(); ctx.fillStyle = seriesByKey[key].color;
-      ctx.arc(px, yForVal(v, seriesByKey[key], h), 3.5, 0, Math.PI*2); ctx.fill();
-    }
-  });
 
   const drawMarker = (fIdx, color, label) => {
     if (fIdx === null) return;
@@ -210,10 +168,9 @@ function drawOverview() {
   if (zoomFactor > 1) {
     const viewW = w / zoomFactor;
     const normPan = -panOffset / ((w - PAD.left - PAD.right) * zoomFactor);
-    const viewX = normPan * w;
     octx.strokeStyle = 'rgba(255,176,32,0.8)'; octx.lineWidth = 1;
-    octx.strokeRect(viewX, 0, viewW, h);
-    octx.fillStyle = 'rgba(255,176,32,0.1)'; octx.fillRect(viewX, 0, viewW, h);
+    octx.strokeRect(normPan * w, 0, viewW, h);
+    octx.fillStyle = 'rgba(255,176,32,0.1)'; octx.fillRect(normPan * w, 0, viewW, h);
   }
 }
 
@@ -223,6 +180,8 @@ function setFloatIndex(fIdx) {
   scrubber.value = currentFloatIndex;
   curTimeEl.textContent = interpolateTimeAt(currentFloatIndex).toFixed(4) + 's';
   updateReadouts();
+  updateActiveCell();
+  updateMs3Cell();
   requestAnimationFrame(drawChart);
 }
 
@@ -230,16 +189,14 @@ function setFloatIndex(fIdx) {
 function renderParamsList(filter) {
   const f = (filter || '').toLowerCase();
   paramsListEl.innerHTML = '';
-  
   const cats = [];
   DATA.series.forEach(s => { if (!cats.includes(s.category)) cats.push(s.category); });
 
   cats.forEach(cat => {
     const items = DATA.series.filter(s => s.category === cat && s.name.toLowerCase().includes(f));
     if (!items.length) return;
-    
     const hdr = document.createElement('div');
-    hdr.className = 'cat-label'; hdr.textContent = cat === 'Calculated' ? 'Расчётные' : cat;
+    hdr.className = 'cat-label'; hdr.textContent = cat;
     paramsListEl.appendChild(hdr);
 
     items.forEach(s => {
@@ -257,44 +214,35 @@ function renderParamsList(filter) {
 
 function renderReadouts() {
   if (active.size === 0) { readoutsListEl.innerHTML = '<div class="readouts-empty">Выберите каналы слева.</div>'; return; }
-  const hp = calculateHP(), air = calculateAirVolume();
-  
-  let html = `<div class="readout-card" style="border-left-color:#ff6b6b;"><div class="rc-top"><span class="rc-dot" style="background:#ff6b6b"></span>Оценка мощности</div><div><span class="rc-val" style="color:#ff6b6b" data-calc="hp">${hp.toFixed(0)}</span><span class="rc-unit">л.с.</span></div></div>`;
-  html += `<div class="readout-card" style="border-left-color:#4ec9ff;"><div class="rc-top"><span class="rc-dot" style="background:#4ec9ff"></span>Расход воздуха</div><div><span class="rc-val" style="color:#4ec9ff" data-calc="air">${air.kgPerHour.toFixed(1)}</span><span class="rc-unit">кг/ч</span></div></div>`;
-
+  const hp = calculateHP();
+  let html = `<div class="readout-card" style="border-left-color:#ff6b6b;"><div class="rc-top"><span class="rc-dot" style="background:#ff6b6b"></span>Мощность</div><div><span class="rc-val" style="color:#ff6b6b" data-calc="hp">${hp.toFixed(0)}</span><span class="rc-unit">л.с.</span></div></div>`;
   [...active].forEach(key => {
     const s = seriesByKey[key];
-    html += `<div class="readout-card" style="border-left-color:${s.color}"><div class="rc-top"><span class="rc-dot" style="background:${s.color}"></span>${s.name}</div><div><span class="rc-val" style="color:${s.color}" data-readout-key="${key}">${fmtVal(getInterpolatedValue(s, currentFloatIndex), decideDigits(s))}</span><span class="rc-unit">${s.unit || ''}</span></div></div>`;
+    html += `<div class="readout-card" style="border-left-color:${s.color}"><div class="rc-top"><span class="rc-dot" style="background:${s.color}"></span>${s.name}</div><div><span class="rc-val" style="color:${s.color}" data-readout-key="${key}">—</span></div></div>`;
   });
   readoutsListEl.innerHTML = html;
 }
 
 function updateReadouts() {
-  const hp = calculateHP(), air = calculateAirVolume();
+  const hp = calculateHP();
   const hpEl = readoutsListEl.querySelector('[data-calc="hp"]');
   if(hpEl) hpEl.textContent = hp.toFixed(0);
-  const airEl = readoutsListEl.querySelector('[data-calc="air"]');
-  if(airEl) airEl.textContent = air.kgPerHour.toFixed(1);
-  
   [...active].forEach(key => {
     const s = seriesByKey[key];
     const el = readoutsListEl.querySelector(`[data-readout-key="${key}"]`);
     if (el && s) el.textContent = fmtVal(getInterpolatedValue(s, currentFloatIndex), decideDigits(s));
   });
-
+  
   const abPanel = $('abPanel');
   if (markerA !== null && markerB !== null) {
     abPanel.style.opacity = '1';
     $('valA').textContent = interpolateTimeAt(markerA).toFixed(2) + 's';
     $('valB').textContent = interpolateTimeAt(markerB).toFixed(2) + 's';
-    const dt = Math.abs(interpolateTimeAt(markerB) - interpolateTimeAt(markerA));
-    $('deltaVal').textContent = `Δt = ${dt.toFixed(3)}s`;
-  } else {
-    abPanel.style.opacity = '0';
-  }
+    $('deltaVal').textContent = `Δt = ${Math.abs(interpolateTimeAt(markerB) - interpolateTimeAt(markerA)).toFixed(3)}s`;
+  } else { abPanel.style.opacity = '0'; }
 }
 
-/* ===== ЗАГРУЗКА ===== */
+/* ===== ПАРСИНГ ЛОГОВ ===== */
 function parseMLG(buffer) {
   const dv = new DataView(buffer), u8 = new Uint8Array(buffer);
   const readStr = (off, len) => { let s = ''; for (let i = 0; i < len; i++) { const c = u8[off + i]; if (c === 0) break; s += String.fromCharCode(c); } return s.trim(); };
@@ -375,7 +323,7 @@ async function handleFileLoad(file) {
     if (ext === 'mlg') data = parseMLG(await file.arrayBuffer());
     else if (ext === 'csv') data = parseCSV(await file.text());
     else if (ext === 'json') data = JSON.parse(await file.text());
-    else throw new Error('Неподдерживаемый формат');
+    else throw new Error('Формат не поддерживается');
 
     DATA = data; N = DATA.time.length;
     seriesByKey = {};
@@ -388,7 +336,7 @@ async function handleFileLoad(file) {
     });
 
     active.clear();
-    ['RPM', 'MAP', 'AFR', 'Duty Cycle1'].forEach(n => { const s = DATA.series.find(x => x.name === n); if (s) active.add(s.key); });
+    ['RPM', 'MAP', 'AFR'].forEach(n => { const s = DATA.series.find(x => x.name === n); if (s) active.add(s.key); });
     if (active.size === 0 && DATA.series.length > 0) active.add(DATA.series[0].key);
 
     totalTimeEl.textContent = (N > 0 ? DATA.time[N-1].toFixed(3) : '0.000') + 's';
@@ -397,35 +345,185 @@ async function handleFileLoad(file) {
     
     renderParamsList('');
     renderReadouts();
+    renderTableConfig(); 
+    recomputeTableAgg();
     setFloatIndex(0);
     showToast('Загружено: ' + file.name);
     document.title = `MLVLG // ${file.name}`;
   } catch(e) {
     console.error(e);
-    alert('Ошибка загрузки файла: ' + e.message);
+    alert('Ошибка загрузки лога: ' + e.message);
   }
 }
 
-/* ===== ВОСПРОИЗВЕДЕНИЕ ===== */
-function stopPlaying() {
-  playing = false; playBtn.textContent = '▶';
-  if (playRAF) cancelAnimationFrame(playRAF);
-  lastFrameTime = null;
+/* ===== ЛОГИКА ТАБЛИЦЫ ЛОГА (Восстановлена) ===== */
+function renderTableConfig() {
+  const el = $('tpConfig'); if (!el || DATA.series.length === 0) return;
+  const names = DATA.series.map(s => s.name).filter(Boolean);
+  const mkOpts = (sel) => names.map(n => `<option value="${n}"${n === sel ? ' selected' : ''}>${n}</option>`).join('');
+  const cellChan = names.includes(tableCellChannelName) ? tableCellChannelName : (names.includes('AFR') ? 'AFR' : names[0]);
+  
+  el.innerHTML = `
+    <label><span class="lbl">X</span><select id="tpXSel">${mkOpts(tableXAxis)}</select></label>
+    <label><span class="lbl">Y</span><select id="tpYSel">${mkOpts(tableYAxis)}</select></label>
+    <label class="tp-full"><span class="lbl">Значение в ячейке</span><select id="tpCellChan">${mkOpts(cellChan)}</select></label>
+  `;
+  tableCellChannelName = cellChan;
+  $('tpXSel').onchange = (e) => { tableXAxis = e.target.value; recomputeTableAgg(); };
+  $('tpYSel').onchange = (e) => { tableYAxis = e.target.value; recomputeTableAgg(); };
+  $('tpCellChan').onchange = (e) => { tableCellChannelName = e.target.value; recomputeTableAgg(); };
 }
+
+function recomputeTableAgg() {
+  const grid = $('tpGrid'); if (!grid) return;
+  if (N === 0 || !DATA.series.length) { tableAgg = null; grid.innerHTML=''; return; }
+  const xS = DATA.series.find(s => s.name === tableXAxis), yS = DATA.series.find(s => s.name === tableYAxis), cS = DATA.series.find(s => s.name === tableCellChannelName);
+  if (!xS || !yS || !cS) return;
+
+  const xRange = { min: xS.min, max: xS.max }, yRange = { min: yS.min, max: yS.max };
+  const cells = Array.from({length: tableBinsY}, () => Array.from({length: tableBinsX}, () => ({ sum: 0, count: 0, min: Infinity, max: -Infinity })));
+  
+  for (let i = 0; i < N; i++) {
+    const xv = xS.values[i], yv = yS.values[i], cv = cS.values[i];
+    if (xv === null || yv === null || cv === null) continue;
+    const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - xRange.min) / (xRange.max - xRange.min)) * tableBinsX)));
+    const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - yRange.min) / (yRange.max - yRange.min)) * tableBinsY)));
+    const cell = cells[yc][xc];
+    cell.sum += cv; cell.count++;
+  }
+  
+  tableAgg = { cells, channel: cS, xS, yS, xRange, yRange };
+  renderTableGrid(); updateActiveCell();
+}
+
+function renderTableGrid() {
+  const grid = $('tpGrid'); if (!grid) return;
+  grid.style.gridTemplateColumns = `repeat(${tableBinsX}, 1fr)`;
+  grid.innerHTML = '';
+  if (!tableAgg) return;
+  
+  for (let r = tableBinsY - 1; r >= 0; r--) {
+    for (let c = 0; c < tableBinsX; c++) {
+      const d = tableAgg.cells[r][c];
+      const cell = document.createElement('div');
+      cell.className = 'tp-cell'; cell.dataset.x = c; cell.dataset.y = r;
+      if (d.count > 0) {
+        const v = d.sum / d.count;
+        cell.style.background = `hsl(${240 - (v / tableAgg.channel.max) * 240}, 60%, 40%)`;
+        cell.textContent = v.toFixed(1);
+      }
+      grid.appendChild(cell);
+    }
+  }
+}
+
+function updateActiveCell() {
+  const grid = $('tpGrid'); if (!grid || !tableAgg) return;
+  grid.querySelectorAll('.on').forEach(c => c.classList.remove('on'));
+  const xv = getInterpolatedValue(tableAgg.xS, currentFloatIndex), yv = getInterpolatedValue(tableAgg.yS, currentFloatIndex);
+  if (xv === null || yv === null) return;
+  const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - tableAgg.xRange.min) / (tableAgg.xRange.max - tableAgg.xRange.min)) * tableBinsX)));
+  const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - tableAgg.yRange.min) / (tableAgg.yRange.max - tableAgg.yRange.min)) * tableBinsY)));
+  const cell = grid.querySelector(`.tp-cell[data-x="${xc}"][data-y="${yc}"]`);
+  if (cell) cell.classList.add('on');
+}
+
+/* ===== MS3 PROJECT (.msq) ===== */
+$('loadMsqBtn').onclick = () => $('msqInput').click();
+$('msqInput').onchange = async (e) => {
+  if (!e.target.files.length) return;
+  const file = e.target.files[0];
+  try {
+    const text = await file.text();
+    const parser = new DOMParser();
+    const xml = parser.parseFromString(text, "text/xml");
+    
+    const getTable = (name) => {
+      const node = xml.querySelector(`constant[name="${name}"]`);
+      if (!node) return null;
+      return node.textContent.split(',').map(Number);
+    };
+
+    MS3_DATA = {
+      ve: getTable('veTable1Tbl'),
+      afr: getTable('afrTable1Tbl'),
+      adv: getTable('advanceTable1Tbl')
+    };
+    if (!MS3_DATA.ve) throw new Error("Не удалось найти VE Table в файле MSQ");
+    
+    showToast("Прошивка MS3 загружена!");
+    renderMs3Table();
+  } catch(err) {
+    alert("Ошибка MSQ: " + err.message);
+  }
+};
+
+$('ms3TableSelect').onchange = (e) => { ms3TableType = e.target.value; renderMs3Table(); };
+
+function renderMs3Table() {
+  const grid = $('ms3Grid'); if (!grid) return;
+  grid.style.gridTemplateColumns = `repeat(16, 1fr)`;
+  grid.innerHTML = '';
+  if (!MS3_DATA) return;
+
+  const tableArr = MS3_DATA[ms3TableType];
+  if (!tableArr) { $('ms3Readout').textContent = "Эта таблица отсутствует в прошивке"; return; }
+
+  // В MS3 таблицы 16x16, данные идут построчно снизу вверх
+  for (let r = 15; r >= 0; r--) {
+    for (let c = 0; c < 16; c++) {
+      const idx = r * 16 + c;
+      const val = tableArr[idx] || 0;
+      const cell = document.createElement('div');
+      cell.className = 'tp-cell'; cell.dataset.x = c; cell.dataset.y = r;
+      
+      if (ms3TableType === 've') cell.style.background = `hsl(${240 - (val/150)*240}, 60%, 40%)`;
+      else if (ms3TableType === 'afr') cell.style.background = `hsl(${240 - (val/20)*240}, 60%, 40%)`;
+      else cell.style.background = `hsl(${240 - (val/50)*240}, 60%, 40%)`;
+      
+      cell.textContent = val.toFixed(1);
+      grid.appendChild(cell);
+    }
+  }
+  updateMs3Cell();
+}
+
+function updateMs3Cell() {
+  const grid = $('ms3Grid'); if (!grid || !MS3_DATA || N === 0) return;
+  grid.querySelectorAll('.on').forEach(c => c.classList.remove('on'));
+  
+  const rpmS = DATA.series.find(s => s.name === 'RPM');
+  const mapS = DATA.series.find(s => s.name === 'MAP');
+  if (!rpmS || !mapS) return;
+
+  const rpm = getInterpolatedValue(rpmS, currentFloatIndex);
+  const map = getInterpolatedValue(mapS, currentFloatIndex);
+  if (rpm === null || map === null) return;
+
+  // Грубый расчет ячейки (предполагая стандартную сетку MS3)
+  const c = Math.min(15, Math.max(0, Math.floor((rpm / 7000) * 16)));
+  const r = Math.min(15, Math.max(0, Math.floor((map / 250) * 16)));
+
+  const cell = grid.querySelector(`.tp-cell[data-x="${c}"][data-y="${r}"]`);
+  if (cell) {
+    cell.classList.add('on');
+    $('ms3Readout').innerHTML = `Ячейка: <b>X=${c}, Y=${r}</b> | RPM: ${rpm.toFixed(0)}, MAP: ${map.toFixed(0)}<br>Значение в прошивке: <b>${cell.textContent}</b>`;
+  }
+}
+
+/* ===== ВОСПРОИЗВЕДЕНИЕ И UI ===== */
+function stopPlaying() { playing = false; playBtn.textContent = '▶'; if (playRAF) cancelAnimationFrame(playRAF); lastFrameTime = null; }
 function startPlaying() {
   if (N === 0) return;
-  playing = true; playBtn.textContent = '⏸';
-  lastFrameTime = null;
+  playing = true; playBtn.textContent = '⏸'; lastFrameTime = null;
   playRAF = requestAnimationFrame(playTick);
 }
 function playTick(ts) {
   if (!playing) return;
   if (lastFrameTime === null) lastFrameTime = ts;
-  const dt = Math.min(1.0, (ts - lastFrameTime) / 1000);
-  lastFrameTime = ts;
+  const dt = Math.min(1.0, (ts - lastFrameTime) / 1000); lastFrameTime = ts;
   const speed = parseFloat(speedSelect.value) || 1;
   const targetT = interpolateTimeAt(currentFloatIndex) + dt * speed;
-  
   if (targetT >= DATA.time[N - 1]) {
     if (loopPlayback) { setFloatIndex(0); playRAF = requestAnimationFrame(playTick); return; }
     setFloatIndex(N - 1); stopPlaying(); return;
@@ -434,67 +532,6 @@ function playTick(ts) {
   playRAF = requestAnimationFrame(playTick);
 }
 
-/* ===== СОХРАНЕНИЕ СЕССИИ ===== */
-function saveSession() {
-  localStorage.setItem('mlvlg_session', JSON.stringify({ active: [...active], zoom: zoomFactor, pan: panOffset }));
-}
-
-/* ===== ЭКСПОРТ ===== */
-$('exportBtn').onclick = () => {
-  if (N === 0) return showToast('Нет данных');
-  const link = document.createElement('a');
-  link.download = `MLVLG_Export_${Date.now()}.png`;
-  link.href = canvas.toDataURL('image/png');
-  link.click();
-  showToast('График сохранён');
-};
-
-/* ===== НАСТРОЙКИ ДВИГАТЕЛЯ (Drawer) ===== */
-const emBody = $('emBody'), engineOverlay = $('engineOverlay'), engineModal = $('engineModal');
-function openEngineDrawer() {
-  emBody.innerHTML = `
-    <div class="em-section">
-      <div class="em-section-title">Предустановка</div>
-      <select id="cfgPreset" style="width:100%;padding:8px;background:var(--void);color:var(--text);border:1px solid var(--border);">
-        ${Object.keys(ENGINE_PRESETS).map(k => `<option value="${k}"${k === ENGINE_CONFIG.modelKey ? ' selected' : ''}>${ENGINE_PRESETS[k].label}</option>`).join('')}
-      </select>
-    </div>
-    <div class="em-section">
-      <div class="em-section-title">Параметры</div>
-      <div class="em-grid">
-        <label>Объём, л <input type="number" id="cfgDisplacement" step="0.1" value="${ENGINE_CONFIG.displacement}"></label>
-        <label>Цилиндров <input type="number" id="cfgCylinders" value="${ENGINE_CONFIG.cylinders}"></label>
-        <label>Форсунки (cc) <input type="number" id="cfgInjectorSize" value="${ENGINE_CONFIG.injectorSize}"></label>
-        <label>Давление (бар) <input type="number" id="cfgFuelPressure" step="0.1" value="${ENGINE_CONFIG.fuelPressure}"></label>
-      </div>
-    </div>
-  `;
-  $('cfgPreset').onchange = (e) => {
-    const p = ENGINE_PRESETS[e.target.value];
-    if (p && e.target.value !== 'custom') {
-      Object.assign(ENGINE_CONFIG, DEFAULT_CONFIG, p.data, { modelKey: e.target.value });
-      injectorSize = ENGINE_CONFIG.injectorSize; cylinderCount = ENGINE_CONFIG.cylinders; fuelPressure = ENGINE_CONFIG.fuelPressure;
-      openEngineDrawer(); // Перерисовать
-    }
-  };
-  engineOverlay.classList.add('open'); engineModal.classList.add('open');
-}
-function closeEngineDrawer() { engineModal.classList.remove('open'); engineOverlay.classList.remove('open'); }
-
-$('configIndicator').onclick = openEngineDrawer;
-$('emCloseBtn').onclick = closeEngineDrawer;
-engineOverlay.onclick = closeEngineDrawer;
-$('emSaveBtn').onclick = () => {
-  ENGINE_CONFIG.displacement = parseFloat($('cfgDisplacement').value) || 2.0;
-  ENGINE_CONFIG.cylinders = parseInt($('cfgCylinders').value) || 4;
-  ENGINE_CONFIG.injectorSize = parseFloat($('cfgInjectorSize').value) || 630;
-  ENGINE_CONFIG.fuelPressure = parseFloat($('cfgFuelPressure').value) || 3.0;
-  injectorSize = ENGINE_CONFIG.injectorSize; cylinderCount = ENGINE_CONFIG.cylinders; fuelPressure = ENGINE_CONFIG.fuelPressure;
-  localStorage.setItem(CONFIG_KEY, JSON.stringify(ENGINE_CONFIG));
-  renderReadouts(); closeEngineDrawer(); showToast('Сохранено');
-};
-
-/* ===== СОБЫТИЯ UI ===== */
 playBtn.onclick = () => playing ? stopPlaying() : startPlaying();
 $('prevBtn').onclick = () => { stopPlaying(); setFloatIndex(currentFloatIndex - 1); };
 $('nextBtn').onclick = () => { stopPlaying(); setFloatIndex(currentFloatIndex + 1); };
@@ -507,12 +544,30 @@ window.onkeydown = (e) => {
   if (e.code === 'Space') { e.preventDefault(); playing ? stopPlaying() : startPlaying(); }
   if (e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф') { markerA = currentFloatIndex; updateReadouts(); drawChart(); }
   if (e.key === 'b' || e.key === 'B' || e.key === 'и' || e.key === 'И') { markerB = currentFloatIndex; updateReadouts(); drawChart(); }
-  if (e.key === 'Escape') closeEngineDrawer();
   if (e.key === 'ArrowLeft') { stopPlaying(); setFloatIndex(currentFloatIndex - (e.shiftKey ? 10 : 1)); }
   if (e.key === 'ArrowRight') { stopPlaying(); setFloatIndex(currentFloatIndex + (e.shiftKey ? 10 : 1)); }
 };
 
-/* ===== ИНТЕГРАЦИЯ С ELECTRON И БРАУЗЕРОМ ===== */
+$('exportBtn').onclick = () => {
+  if (N === 0) return showToast('Нет данных');
+  const link = document.createElement('a');
+  link.download = `MLVLG_Export_${Date.now()}.png`;
+  link.href = canvas.toDataURL('image/png'); link.click();
+};
+
+// Табы
+document.querySelectorAll('.ro-tab').forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll('.ro-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.ro-pane').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.querySelector(`.ro-pane[data-pane="${tab.dataset.tab}"]`).classList.add('active');
+    if (tab.dataset.tab === 'table') renderTableGrid();
+    if (tab.dataset.tab === 'ms3') renderMs3Table();
+  };
+});
+
+/* ===== ЗАГРУЗКА ЧЕРЕЗ ELECTRON / БРАУЗЕР ===== */
 async function openLogDialog() {
   if (window.electronAPI && window.electronAPI.isElectron) {
     const path = await window.electronAPI.pickFile();
@@ -520,40 +575,32 @@ async function openLogDialog() {
       const f = await window.electronAPI.readFile(path);
       handleFileLoad(new File([f.buffer], f.name));
     }
-  } else {
-    $('fileInput').click();
-  }
+  } else $('fileInput').click();
 }
 $('loadBtn').onclick = openLogDialog;
 $('emptyLoadBtn').onclick = openLogDialog;
-
-$('fileInput').onchange = (e) => {
-  if (e.target.files.length > 0) handleFileLoad(e.target.files[0]);
-};
-
-if (window.electronAPI && window.electronAPI.isElectron) {
-  window.electronAPI.onOpenFile((payload) => handleFileLoad(new File([payload.buffer], payload.name)));
-}
+$('fileInput').onchange = (e) => { if (e.target.files.length > 0) handleFileLoad(e.target.files[0]); };
 
 /* Drag and Drop */
 let dragDepth = 0;
 const dropOverlay = document.createElement('div');
 Object.assign(dropOverlay.style, { position: 'fixed', inset: '0', display: 'none', zIndex: '9999', alignItems: 'center', justifyContent: 'center', background: 'rgba(10,12,16,0.9)', color: '#ffb020', border: '2px dashed #ffb020', fontSize: '20px' });
-dropOverlay.textContent = 'ОТПУСТИТЕ ФАЙЛ ДЛЯ ЗАГРУЗКИ';
+dropOverlay.textContent = 'ОТПУСТИТЕ ФАЙЛ';
 document.body.appendChild(dropOverlay);
-
 window.ondragenter = (e) => { e.preventDefault(); dragDepth++; dropOverlay.style.display = 'flex'; };
 window.ondragover = (e) => e.preventDefault();
 window.ondragleave = (e) => { e.preventDefault(); if (--dragDepth <= 0) { dragDepth = 0; dropOverlay.style.display = 'none'; } };
 window.ondrop = (e) => {
   e.preventDefault(); dragDepth = 0; dropOverlay.style.display = 'none';
-  if (e.dataTransfer.files.length > 0) handleFileLoad(e.dataTransfer.files[0]);
+  if (e.dataTransfer.files.length > 0) {
+    if (e.dataTransfer.files[0].name.endsWith('.msq')) $('msqInput').files = e.dataTransfer.files, $('msqInput').onchange();
+    else handleFileLoad(e.dataTransfer.files[0]);
+  }
 };
 
 /* Зум */
 holder.onwheel = (e) => {
-  if (N === 0) return;
-  e.preventDefault();
+  if (N === 0) return; e.preventDefault();
   const rect = holder.getBoundingClientRect();
   const oldZoom = zoomFactor;
   zoomFactor = Math.max(1, Math.min(30, zoomFactor * (e.deltaY > 0 ? 0.85 : 1.15)));
@@ -566,6 +613,5 @@ holder.onwheel = (e) => {
 };
 holder.ondblclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; drawChart(); };
 
-/* Инициализация */
-renderParamsList('');
 window.onresize = () => requestAnimationFrame(drawChart);
+renderParamsList('');
