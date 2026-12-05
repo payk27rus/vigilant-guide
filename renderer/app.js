@@ -572,12 +572,15 @@ function playTick(ts) {
   playRAF = requestAnimationFrame(playTick);
 }
 
-playBtn.onclick = () => playing ? stopPlaying() : startPlaying();
-$('prevBtn').onclick = () => { stopPlaying(); setFloatIndex(currentFloatIndex - 1); };
-$('nextBtn').onclick = () => { stopPlaying(); setFloatIndex(currentFloatIndex + 1); };
-$('loopBtn').onclick = () => { loopPlayback = !loopPlayback; $('loopBtn').classList.toggle('on', loopPlayback); };
-scrubber.oninput = () => { stopPlaying(); setFloatIndex(parseFloat(scrubber.value)); };
-searchBox.oninput = () => renderParamsList(searchBox.value);
+playBtn.onclick = () => {
+  if (playing) {
+    stopPlaying();
+  } else {
+    // Если ползунок в самом конце, сбрасываем на начало
+    if (currentFloatIndex >= N - 1) setFloatIndex(0);
+    startPlaying();
+  }
+};
 
 window.onkeydown = (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
