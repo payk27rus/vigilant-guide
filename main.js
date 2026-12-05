@@ -22,7 +22,6 @@ function createWindow() {
   });
 }
 
-// Меню...
 function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Файл', submenu: [{ label: 'Открыть…', accelerator: 'CmdOrCtrl+O', click: () => mainWindow.webContents.send('trigger-open') }, { role: 'quit' }] },
@@ -31,13 +30,25 @@ function buildMenu() {
 }
 
 ipcMain.handle('pick-file', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters: [{ name: 'Логи', extensions: ['mlg', 'csv', 'json'] }] });
+  const res = await dialog.showOpenDialog(mainWindow, { 
+    properties: ['openFile'], 
+    filters: [{ name: 'Логи', extensions: ['mlg', 'csv', 'json'] }] 
+  });
   return res.canceled ? null : res.filePaths[0];
 });
 
-ipcMain.handle('read-file', async (evt, path) => {
-  const data = fs.readFileSync(path);
-  return { name: path.basename(path), buffer: data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) };
+ipcMain.handle('read-file', async (evt, filePath) => {
+  try {
+    const data = fs.readFileSync(filePath);
+    // Возвращаем Uint8Array, который без проблем превращается в File в рендерере
+    return { 
+      name: path.basename(filePath), 
+      buffer: new Uint8Array(data) 
+    };
+  } catch (e) {
+    console.error(e);
+    return null;
+  }
 });
 
 app.whenReady().then(() => { buildMenu(); createWindow(); });
