@@ -104,6 +104,10 @@
         </div>
       </div>
     </div>
+    <!-- НОВЫЙ ПОЛЗУНОК ПРОКРУТКИ (PAN) -->
+    <div class="pan-slider-wrap" id="panSliderWrap">
+      <input type="range" id="panSlider" min="0" max="100" value="0" step="0.1">
+    </div>
   </div>
 
   <div class="readouts">
@@ -121,7 +125,6 @@
       <div class="tp-section">
         <div class="tp-config" id="tpConfig"></div>
         
-        <!-- Обертка таблицы лога с осями -->
         <div class="table-layout">
           <div class="y-axis" id="logYAxis"></div>
           <div class="grid-area">
@@ -145,7 +148,6 @@
           </label>
         </div>
         
-        <!-- Обертка таблицы MS3 с осями -->
         <div class="table-layout">
           <div class="y-axis" id="ms3YAxis"></div>
           <div class="grid-area">
