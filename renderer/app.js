@@ -18,20 +18,18 @@ let zoomFactor = 1, panOffset = 0;
 let injectorSize = ENGINE_CONFIG.injectorSize;
 let cylinderCount = ENGINE_CONFIG.cylinders;
 let fuelPressure = ENGINE_CONFIG.fuelPressure;
-let markerA = null, markerB = null;
 
 let tableXAxis = 'RPM', tableYAxis = 'MAP', tableCellChannelName = 'AFR';
 let tableBinsX = 10, tableBinsY = 10;
 let tableAgg = null;
 let MS3_DATA = null, ms3TableType = 've';
 
-const PAD = { top: 16, right: 14, bottom: 22, left: 14 };
+const PAD = { top: 16, right: 16, bottom: 22, left: 16 };
 const $ = id => document.getElementById(id);
 
 const scrubber = $('scrubber'), curTimeEl = $('curTime'), totalTimeEl = $('totalTime'), playBtn = $('playBtn');
 const speedSelect = $('speedSelect'), paramsListEl = $('paramsList'), searchBox = $('searchBox');
 const readoutsListEl = $('readoutsList'), holder = $('canvasHolder'), canvas = $('chart'), ctx = canvas.getContext('2d');
-const overview = $('overview'), octx = overview.getContext('2d');
 const tooltip = $('tooltip'), emptyState = $('emptyState');
 
 /* ===== УТИЛИТЫ ===== */
@@ -68,10 +66,19 @@ function getInterpolatedValue(series, fIdx) {
   return v0 + (v1 - v0) * frac;
 }
 
-/* ===== ГРАФИК ===== */
+/* ===== ГРАФИК (Исправлен зум, четкость, удалено лишнее) ===== */
 function xForIndex(i, w) { return PAD.left + panOffset + (i / Math.max(1, N - 1)) * (w - PAD.left - PAD.right) * zoomFactor; }
 function yForVal(v, s, h) { return PAD.top + (h - PAD.top - PAD.bottom) * (1 - (v - s.min) / (s.max - s.min || 1)); }
-function clampPan(w) { panOffset = Math.max(-((w - PAD.left - PAD.right) * zoomFactor - (w - PAD.left - PAD.right)), Math.min(0, panOffset)); }
+
+function clampPan(w) { 
+  const usableW = w - PAD.left - PAD.right;
+  const zoomedW = usableW * zoomFactor;
+  if (zoomedW <= usableW) {
+    panOffset = (usableW - zoomedW) / 2; 
+  } else {
+    panOffset = Math.max(-(zoomedW - usableW), Math.min(0, panOffset));
+  }
+}
 
 function drawChart() {
   const rect = holder.getBoundingClientRect();
@@ -79,23 +86,22 @@ function drawChart() {
   if (w === 0 || h === 0) return;
   const dpr = window.devicePixelRatio || 1;
   
-  if (canvas.width !== w*dpr || canvas.height !== h*dpr) {
-    canvas.width = w * dpr; canvas.height = h * dpr;
-    canvas.style.width = w+'px'; canvas.style.height = h+'px';
+  if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
+    canvas.width = Math.round(w * dpr); 
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = w+'px'; 
+    canvas.style.height = h+'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   ctx.clearRect(0, 0, w, h);
   clampPan(w);
 
-  // 1. Рисуем цветные линии
+  // Отрисовка линий (без размытия)
   [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
     ctx.beginPath(); 
     ctx.strokeStyle = s.color; 
-    ctx.lineWidth = 1.5;
-    // Легкое свечение линиям
-    ctx.shadowColor = s.color; 
-    ctx.shadowBlur = 3;
+    ctx.lineWidth = 1.5; // Четкая линия
     let started = false;
     for (let i = 0; i < N; i += Math.max(1, Math.floor(N / (w * 2)))) {
       const v = s.values[i];
@@ -104,75 +110,38 @@ function drawChart() {
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     }
     ctx.stroke();
-    ctx.shadowBlur = 0; // Сброс свечения
   });
 
-  // 2. Линия текущего времени
+  // Линия текущего времени
   const px = xForIndex(currentFloatIndex, w);
-  ctx.strokeStyle = 'rgba(255,176,32,0.8)'; ctx.lineWidth = 1; ctx.setLineDash([3,3]);
-  ctx.beginPath(); ctx.moveTo(px, PAD.top); ctx.lineTo(px, h - PAD.bottom); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,176,32,0.8)'; 
+  ctx.lineWidth = 1; 
+  ctx.setLineDash([3,3]);
+  ctx.beginPath(); 
+  ctx.moveTo(px, PAD.top); 
+  ctx.lineTo(px, h - PAD.bottom); 
+  ctx.stroke();
   ctx.setLineDash([]);
 
-  // 3. Точки отслеживания на активных графиках
+  // Точки на линиях (без обводки, чтобы не мылили)
   [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
     const val = getInterpolatedValue(s, currentFloatIndex);
     if (val !== null) {
       const y = yForVal(val, s, h);
-      // Внутренняя цветная точка
       ctx.beginPath();
       ctx.fillStyle = s.color;
-      ctx.arc(px, y, 4, 0, Math.PI * 2); 
+      ctx.arc(px, y, 3.5, 0, Math.PI * 2); 
       ctx.fill();
-      // Белая обводка для контраста
-      ctx.beginPath();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.5;
-      ctx.arc(px, y, 4, 0, Math.PI * 2);
-      ctx.stroke();
     }
   });
-
-  // 4. Метки A/B
-  const drawMarker = (fIdx, color, label) => {
-    if (fIdx === null) return;
-    const mx = xForIndex(fIdx, w);
-    ctx.strokeStyle = color; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(mx, PAD.top); ctx.lineTo(mx, h - PAD.bottom); ctx.stroke();
-    ctx.fillStyle = color; ctx.font = 'bold 10px monospace'; ctx.fillText(label, mx + 4, PAD.top + 12);
-  };
-  drawMarker(markerA, '#4ec9ff', 'A');
-  drawMarker(markerB, '#ff6b6b', 'B');
-  
-  drawOverview();
-}
-
-function drawOverview() {
-  const rect = overview.getBoundingClientRect();
-  if (rect.width === 0 || rect.height === 0) return;
-  if (overview.width !== rect.width || overview.height !== rect.height) {
-    overview.width = rect.width; overview.height = rect.height;
-  }
-  const w = overview.width, h = overview.height;
-  octx.clearRect(0, 0, w, h);
-  if (N === 0) return;
-  [...active].forEach(key => {
-    const s = seriesByKey[key]; if(!s) return;
-    octx.beginPath(); octx.strokeStyle = s.color; octx.lineWidth = 1; octx.globalAlpha = 0.5;
-    for (let i = 0; i < N; i += Math.max(1, Math.floor(N / w))) {
-      const v = s.values[i]; if(v === null) continue;
-      const x = (i / (N - 1)) * w, y = h - ((v - s.min) / (s.max - s.min || 1)) * h;
-      if (i === 0) octx.moveTo(x, y); else octx.lineTo(x, y);
-    }
-    octx.stroke();
-  });
-  octx.globalAlpha = 1.0;
 }
 
 function setFloatIndex(fIdx) {
   if (N === 0) return;
   currentFloatIndex = Math.max(0, Math.min(N - 1, fIdx));
   scrubber.value = currentFloatIndex;
+  scrubber.style.setProperty('--scrub-pct', (currentFloatIndex / (N - 1) * 100) + '%');
   curTimeEl.textContent = interpolateTimeAt(currentFloatIndex).toFixed(4) + 's';
   updateReadouts();
   updateActiveCell();
@@ -336,7 +305,7 @@ async function handleFileLoad(file) {
   }
 }
 
-/* ===== ТАБЛИЦА ЛОГА ===== */
+/* ===== ТАБЛИЦА ЛОГА (С Осями X и Y) ===== */
 function renderTableConfig() {
   const el = $('tpConfig'); if (!el || DATA.series.length === 0) return;
   const names = DATA.series.map(s => s.name).filter(Boolean);
@@ -381,6 +350,7 @@ function renderTableGrid() {
   grid.innerHTML = '';
   const zSpan = tableAgg.zS.max - tableAgg.zS.min || 1;
 
+  // Отрисовка ячеек
   for (let r = tableBinsY - 1; r >= 0; r--) {
     for (let c = 0; c < tableBinsX; c++) {
       const d = tableAgg.cells[r][c];
@@ -394,6 +364,22 @@ function renderTableGrid() {
       grid.appendChild(cell);
     }
   }
+
+  // Отрисовка осей
+  let xLabelsHTML = '';
+  for(let c=0; c<tableBinsX; c++) {
+      let val = tableAgg.xS.min + (tableAgg.xSpan / tableBinsX) * c;
+      xLabelsHTML += `<div>${val.toFixed(0)}</div>`;
+  }
+  $('tpXLabels').innerHTML = xLabelsHTML;
+
+  let yLabelsHTML = '';
+  for(let r=tableBinsY-1; r>=0; r--) {
+      let val = tableAgg.yS.min + (tableAgg.ySpan / tableBinsY) * r;
+      yLabelsHTML += `<div>${val.toFixed(0)}</div>`;
+  }
+  $('tpYLabels').innerHTML = yLabelsHTML;
+
   updateActiveCell();
 }
 
@@ -547,8 +533,6 @@ searchBox.oninput = () => renderParamsList(searchBox.value);
 window.onkeydown = (e) => {
   if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
   if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
-  if (e.key === 'a' || e.key === 'A' || e.key === 'ф' || e.key === 'Ф') { markerA = currentFloatIndex; requestAnimationFrame(drawChart); }
-  if (e.key === 'b' || e.key === 'B' || e.key === 'и' || e.key === 'И') { markerB = currentFloatIndex; requestAnimationFrame(drawChart); }
   if (e.key === 'ArrowLeft') { stopPlaying(); setFloatIndex(currentFloatIndex - (e.shiftKey ? 10 : 1)); }
   if (e.key === 'ArrowRight') { stopPlaying(); setFloatIndex(currentFloatIndex + (e.shiftKey ? 10 : 1)); }
 };
@@ -590,19 +574,18 @@ window.ondrop = (e) => {
   }
 };
 
-/* ===== ИСПРАВЛЕННЫЙ ЗУМ И ПАНОРАМИРОВАНИЕ ===== */
+/* ===== ИСПРАВЛЕННЫЙ ЗУМ (Меньше 1.0) ===== */
 holder.addEventListener('wheel', (e) => {
   if (N === 0) return;
-  e.preventDefault(); // Блокируем прокрутку страницы
+  e.preventDefault(); 
   
   const rect = holder.getBoundingClientRect();
   const mouseX = e.clientX - rect.left;
   const oldZoom = zoomFactor;
   
-  // Масштаб
-  zoomFactor = Math.max(1, Math.min(50, zoomFactor * (e.deltaY > 0 ? 0.85 : 1.15)));
+  // Теперь минимальный зум 0.1 (позволяет отдалять график)
+  zoomFactor = Math.max(0.1, Math.min(50, zoomFactor * (e.deltaY > 0 ? 0.85 : 1.15)));
   
-  // Корректировка смещения, чтобы мышка оставалась на том же месте
   const usableW = rect.width - PAD.left - PAD.right;
   const norm = (mouseX - PAD.left - panOffset) / (usableW * oldZoom);
   panOffset = mouseX - PAD.left - norm * usableW * zoomFactor;
@@ -620,14 +603,14 @@ $('zoomInBtn').onclick = () => {
   requestAnimationFrame(drawChart); 
 };
 $('zoomOutBtn').onclick = () => { 
-  zoomFactor = Math.max(1, zoomFactor / 1.4); 
-  if (zoomFactor === 1) panOffset = 0;
+  zoomFactor = Math.max(0.1, zoomFactor / 1.4); 
+  if (zoomFactor <= 1) panOffset = 0;
   $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×'; 
   requestAnimationFrame(drawChart); 
 };
 $('zoomResetBtn').onclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; requestAnimationFrame(drawChart); };
 
-/* ===== ВЫДВИЖНОЕ МЕНЮ (Drawer) ===== */
+/* ===== ВЫДВИЖНОЕ МЕНЮ ===== */
 function openEngineDrawer() {
   const emBody = $('emBody');
   emBody.innerHTML = `
@@ -638,14 +621,6 @@ function openEngineDrawer() {
         <label>Цилиндров <input type="number" id="cfgCyl" value="${ENGINE_CONFIG.cylinders}"></label>
         <label>Форсунки (cc) <input type="number" id="cfgInj" value="${injectorSize}"></label>
         <label>Давление (бар) <input type="number" id="cfgPress" step="0.1" value="${fuelPressure}"></label>
-      </div>
-    </div>
-    <div class="em-section">
-      <div class="em-section-title">Отображение</div>
-      <div class="em-grid">
-         <label style="grid-column: 1/-1; flex-direction: row; align-items: center; gap: 10px; text-transform: none; font-size: 12px;">
-            <input type="checkbox" id="cfgShowPoints" checked style="width: 16px; height: 16px;"> Показывать точки на графике
-         </label>
       </div>
     </div>
   `;
