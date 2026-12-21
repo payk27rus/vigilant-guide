@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const CH = {
+  READ_WORKER_SOURCE: 'read-worker-source'
   PICK_FILE: 'pick-file',
   READ_FILE: 'read-file',
   SAVE_PNG: 'save-png',
@@ -11,6 +12,7 @@ const CH = {
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
   platform: process.platform,
+  readWorkerSource: () => ipcRenderer.invoke(CH.READ_WORKER_SOURCE),
 
   pickFile: () => ipcRenderer.invoke(CH.PICK_FILE),
   readFile: (filePath) => ipcRenderer.invoke(CH.READ_FILE, filePath),
