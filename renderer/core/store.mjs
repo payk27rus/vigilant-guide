@@ -3,6 +3,7 @@
 // (мутации не отслеживаем, всегда создаём новый объект/Set).
 
 const state = {
+  fileName: '',
   DATA: { time: [], series: [] },
   N: 0,
   seriesByKey: {},
