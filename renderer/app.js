@@ -1,5 +1,5 @@
-import { parseFile } from './parsers/index.mjs';
-import { parseMSQ } from './parsers/msq.mjs';
+import { parseFile, parseMsq } from './parsers/client.mjs';
+import { decimateIndices } from './charts/decimate.mjs';
 
 const CONFIG_KEY = 'mlvlg_engine_config';
 const DEFAULT_CONFIG = { modelKey: 'custom', injectorSize: 440, fuelPressure: 3.0, cylinders: 4, displacement: 2.0, aspiration: 'turbo', fuelType: '98' };
@@ -22,6 +22,9 @@ let tableBinsX = 10, tableBinsY = 10;
 let tableAgg = null;
 let MS3_DATA = null, ms3TableType = 've';
 
+// Кэш децимации: seriesKey → { buckets, indices }
+const decimateCache = new Map();
+
 const PAD = { top: 16, right: 16, bottom: 22, left: 16 };
 const $ = id => document.getElementById(id);
 
@@ -38,6 +41,14 @@ function showToast(text) {
 }
 function fmtVal(v, digits) { return (v===null||v===undefined||isNaN(v)) ? '—' : v.toFixed(digits!==undefined?digits:1); }
 function decideDigits(s) { const span = s.max - s.min; return span < 3 ? 2 : span < 50 ? 1 : 0; }
+
+function getDecimatedIndices(seriesKey, s, buckets) {
+  const cached = decimateCache.get(seriesKey);
+  if (cached && cached.buckets === buckets) return cached.indices;
+  const indices = decimateIndices(s.values, N, buckets);
+  decimateCache.set(seriesKey, { buckets, indices });
+  return indices;
+}
 
 function findFloatIndexForTime(t) {
   if (N === 0) return 0;
@@ -103,15 +114,20 @@ function drawChart() {
   ctx.clearRect(0, 0, w, h);
   clampPan(w);
 
+  const usableW = w - PAD.left - PAD.right;
+  const buckets = Math.max(1, Math.round(usableW * zoomFactor));
+
   [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
     ctx.beginPath();
     ctx.strokeStyle = s.color;
     ctx.lineWidth = 1.5;
     let started = false;
-    for (let i = 0; i < N; i += Math.max(1, Math.floor(N / (w * 2)))) {
+    const indices = getDecimatedIndices(key, s, buckets);
+    for (let j = 0; j < indices.length; j++) {
+      const i = indices[j];
       const v = s.values[i];
-      if (v === null) { started = false; continue; }
+      if (v === null || !isFinite(v)) { started = false; continue; }
       const x = xForIndex(i, w), y = yForVal(v, s, h);
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     }
@@ -194,16 +210,19 @@ async function handleFileLoad(file) {
   if (!file) return;
   try {
     const data = await parseFile(file);
-    if (data.warnings?.length) {
+
+    if (data.warnings && data.warnings.length) {
       data.warnings.forEach(w => console.warn('[parser]', w));
       showToast(data.warnings[0]);
     }
 
-    N = data.time.length;
-    if (N === 0) throw new Error('Файл не содержит данных');
+    if (!data.time || data.time.length === 0) throw new Error('Файл не содержит данных');
 
     DATA = data;
+    N = DATA.time.length;
     seriesByKey = {};
+    decimateCache.clear();
+
     DATA.series.forEach((s, i) => {
       s.color = `hsl(${(i * 137.508) % 360}, 78%, 62%)`;
       let mn = Infinity, mx = -Infinity;
@@ -339,7 +358,7 @@ function updateActiveCell() {
 /* ===== MSQ ЗАГРУЗКА ===== */
 async function loadMsqFromText(text) {
   try {
-    MS3_DATA = parseMSQ(text);
+    MS3_DATA = await parseMsq(text);
     showToast('Прошивка MS3 загружена!');
     renderMs3Table();
   } catch (err) {
@@ -519,7 +538,7 @@ async function openLogDialog() {
       const filePath = await window.electronAPI.pickFile();
       if (!filePath) return;
       const f = await window.electronAPI.readFile(filePath);
-      if (f?.error) { alert('Ошибка чтения: ' + f.error); return; }
+      if (f && f.error) { alert('Ошибка чтения: ' + f.error); return; }
       if (f && f.buffer) handleFileLoad(new File([f.buffer], f.name));
     } catch(e) { alert("Ошибка диалога: " + e.message); }
   } else $('fileInput').click();
@@ -617,6 +636,6 @@ $('emSaveBtn').onclick = () => {
 window.onresize = () => requestAnimationFrame(drawChart);
 renderParamsList('');
 
-if (window.electronAPI?.isElectron) {
+if (window.electronAPI && window.electronAPI.isElectron) {
   window.electronAPI.onTriggerOpen(openLogDialog);
 }
