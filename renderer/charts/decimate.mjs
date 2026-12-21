@@ -28,7 +28,7 @@ export function decimateIndices(values, N, buckets) {
 
     for (let i = i0; i < i1; i++) {
       const v = values[i];
-      if (v === null || !isFinite(v)) continue;
+      if (!Number.isFinite(v)) continue;
       if (v < mnV) { mnV = v; mnI = i; }
       if (v > mxV) { mxV = v; mxI = i; }
     }
