@@ -1,13 +1,14 @@
-// Централизованное состояние. Подписки вызываются при изменении ключей.
-
 const state = {
   fileName: '',
-  viewMode: 'gauges', // 'gauges' | 'lanes'
+  viewMode: 'gauges',
   DATA: { time: [], series: [] },
   N: 0,
   seriesByKey: {},
   active: new Set(),
   currentFloatIndex: 0,
+  cursorA: null,
+  cursorB: null,
+  events: [],
   playing: false,
   loopPlayback: false,
   zoomFactor: 1,
