@@ -1,5 +1,17 @@
 const { contextBridge, ipcRenderer } = require('electron');
-const CH = require('./shared/ipc-channels');
+
+let CH;
+try {
+  CH = require('./shared/ipc-channels');
+} catch {
+  CH = {
+    PICK_FILE: 'pick-file',
+    READ_FILE: 'read-file',
+    SAVE_PNG: 'save-png',
+    TRIGGER_OPEN: 'trigger-open',
+    OPEN_FILE: 'open-file'
+  };
+}
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
@@ -9,14 +21,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readFile: (filePath) => ipcRenderer.invoke(CH.READ_FILE, filePath),
   savePng: (bytes, defaultName) => ipcRenderer.invoke(CH.SAVE_PNG, { bytes, defaultName }),
 
-  // Меню «Файл → Открыть…»: main → renderer, без payload
   onTriggerOpen: (cb) => {
     const listener = () => cb();
     ipcRenderer.on(CH.TRIGGER_OPEN, listener);
     return () => ipcRenderer.removeListener(CH.TRIGGER_OPEN, listener);
   },
 
-  // Резерв: если main пришлёт payload (путь/данные) — renderer получит его
   onOpenFile: (cb) => {
     const listener = (_evt, payload) => cb(payload);
     ipcRenderer.on(CH.OPEN_FILE, listener);
