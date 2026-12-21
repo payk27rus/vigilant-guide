@@ -86,8 +86,11 @@
     <div class="params-search"><input type="text" id="searchBox" placeholder="поиск параметров…"></div>
     <div class="params-list" id="paramsList"></div>
   </div>
-
-  <div class="graph-wrap">
+<div class="view-switch" id="viewSwitch">
+        <button class="view-btn active" data-mode="gauges" title="Аналоговые приборы">Приборы</button>
+        <button class="view-btn" data-mode="lanes" title="Отдельные горизонтальные полосы">Полосы</button>
+      </div>
+    <div class="graph-wrap">
     <div class="graph-canvas-holder" id="canvasHolder">
       <canvas id="chart"></canvas>
       <div class="zoom-controls">
