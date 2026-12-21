@@ -4,33 +4,39 @@ let worker = null;
 let workerBroken = false;
 let nextId = 1;
 const pending = new Map();
+const WORKER_TIMEOUT_MS = 20000;
+let sourcePromise = null;
+let blobUrl = null;
 
-const WORKER_TIMEOUT_MS = 15000;
-
-function isAsarRuntime() {
-  try {
-    return typeof location !== 'undefined' && /\.asar(\/|\\|$)/i.test(location.href);
-  } catch {
-    return false;
-  }
+async function getWorkerSource() {
+  if (sourcePromise) return sourcePromise;
+  sourcePromise = (async () => {
+    if (window.electronAPI?.readWorkerSource) {
+      try {
+        const src = await window.electronAPI.readWorkerSource();
+        if (src) return src;
+      } catch {}
+    }
+    try {
+      const url = new URL('./worker.bundle.mjs', import.meta.url);
+      const res = await fetch(url);
+      if (res.ok) return await res.text();
+    } catch {}
+    return null;
+  })();
+  return sourcePromise;
 }
 
-function ensureWorker() {
-  if (workerBroken) throw new Error('worker is broken');
-  if (isAsarRuntime()) {
-    // В app.asar module-worker по file:// не загружается — сразу идём в fallback.
-    workerBroken = true;
-    throw new Error('worker disabled in asar');
-  }
+async function ensureWorker() {
+  if (workerBroken) throw new Error('worker broken');
   if (worker) return worker;
 
-  try {
-    const url = new URL('./worker.mjs', import.meta.url);
-    worker = new Worker(url, { type: 'module' });
-  } catch (e) {
-    workerBroken = true;
-    throw e;
-  }
+  const src = await getWorkerSource();
+  if (!src) throw new Error('worker source unavailable');
+
+  if (!blobUrl) blobUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+
+  worker = new Worker(blobUrl, { type: 'module' });
 
   worker.onmessage = (ev) => {
     const { id, ok, result, error } = ev.data;
@@ -57,18 +63,16 @@ function ensureWorker() {
   return worker;
 }
 
-function send(msg, transfer) {
-  const w = ensureWorker();
+async function send(msg, transfer) {
+  const w = await ensureWorker();
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      const p = pending.get(id);
-      if (p) {
+      if (pending.has(id)) {
         pending.delete(id);
         reject(new Error('Worker timeout'));
       }
     }, WORKER_TIMEOUT_MS);
-
     pending.set(id, { resolve, reject, timer });
     w.postMessage({ id, ...msg }, transfer || []);
   });
@@ -92,24 +96,20 @@ async function parseMsqAsync(text) {
 }
 
 export async function parseFile(file) {
-  if (!isAsarRuntime()) {
-    try {
-      return await parseFileAsync(file);
-    } catch (e) {
-      console.warn('[client] worker failed, fallback to main thread:', e.message);
-    }
+  try {
+    return await parseFileAsync(file);
+  } catch (e) {
+    console.warn('[client] worker failed, fallback to main thread:', e.message);
+    return parseFileSync(file);
   }
-  return parseFileSync(file);
 }
 
 export async function parseMsq(text) {
-  if (!isAsarRuntime()) {
-    try {
-      return await parseMsqAsync(text);
-    } catch (e) {
-      console.warn('[client] worker failed for MSQ, fallback:', e.message);
-    }
+  try {
+    return await parseMsqAsync(text);
+  } catch (e) {
+    console.warn('[client] worker failed for MSQ, fallback:', e.message);
+    const { parseMSQ } = await import('./msq.mjs');
+    return parseMSQ(text);
   }
-  const { parseMSQ } = await import('./msq.mjs');
-  return parseMSQ(text);
 }
