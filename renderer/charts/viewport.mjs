@@ -86,9 +86,10 @@ export function interpolateValue(values, fIdx, N) {
   const frac = fIdx - i0;
   const v0 = values[i0];
   const v1 = values[i1];
-  if (v0 === null || !isFinite(v0)) {
-    return (v1 === null || !isFinite(v1)) ? null : v1;
-  }
-  if (v1 === null || !isFinite(v1)) return v0;
+  const ok0 = Number.isFinite(v0);
+  const ok1 = Number.isFinite(v1);
+  if (!ok0 && !ok1) return null;
+  if (!ok0) return v1;
+  if (!ok1) return v0;
   return v0 + (v1 - v0) * frac;
 }
