@@ -50,4 +50,27 @@ test('decimateIndices: разрыв в середине', () => {
 test('decimateIndices: индексы строго возрастают', () => {
   const N = 1000;
   const v = [];
-  for (let i = 0
+  for (let i = 0; i < N; i++) v.push(Math.sin(i / 10) * 100);
+  const idx = decimateIndices(v, N, 50);
+  for (let i = 1; i < idx.length; i++) {
+    assert.ok(idx[i] > idx[i - 1], `индекс ${i}: ${idx[i - 1]} → ${idx[i]}`);
+  }
+});
+
+test('decimateIndices: не превышает 2*buckets', () => {
+  const N = 10000;
+  const v = [];
+  for (let i = 0; i < N; i++) v.push(Math.sin(i / 7) * 100);
+  const buckets = 100;
+  const idx = decimateIndices(v, N, buckets);
+  assert.ok(idx.length <= buckets * 2);
+});
+
+test('decimateIndices: buckets=1 → min и max', () => {
+  const v = [10, 20, 5, 30, 15, 25];
+  const idx = decimateIndices(v, 6, 1);
+  // В одном бакете — min (индекс 2, значение 5) и max (индекс 3, значение 30)
+  assert.ok(idx.includes(2));
+  assert.ok(idx.includes(3));
+  assert.equal(idx.length, 2);
+});
