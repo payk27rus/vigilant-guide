@@ -1,21 +1,26 @@
 {
-  "name": "mlvlg-viewer",
-  "version": "1.0.0",
-  "description": "MLVLG Log Viewer",
+  "name": "LogEX-viewer",
+  "version": "1.0.2",
+  "description": "LogEX-viewer",
   "main": "main.js",
-  "author": "MLVLG",
+  "author": "LogEX",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "build": "electron-builder --win portable nsis"
   },
+  "scripts": {
+  "start": "electron .",
+  "test": "node --test tests/",
+  "build": "electron-builder --win portable nsis"
+},
   "devDependencies": {
     "electron": "^28.3.0",
     "electron-builder": "^24.13.3"
   },
   "build": {
-    "appId": "com.mlvlg.viewer",
-    "productName": "MLVLG Viewer",
+    "appId": "com.LogEX.viewer",
+    "productName": "LogEX Viewer",
     "directories": {
       "output": "dist"
     },
@@ -31,15 +36,15 @@
         { "target": "portable", "arch": ["x64"] },
         { "target": "nsis", "arch": ["x64"] }
       ],
-      "artifactName": "MLVLG-Viewer-${version}-${arch}.${ext}"
+      "artifactName": "LogEX-viewer-${version}-${arch}.${ext}"
     },
     "portable": {
-      "artifactName": "MLVLG-Viewer-Portable-${version}.exe"
+      "artifactName": "LogEX-viewer-Portable-${version}.exe"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "MLVLG-Viewer-Setup-${version}.exe"
+      "artifactName": "LogEX-viewer-Setup-${version}.exe"
     }
   }
 }
