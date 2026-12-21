@@ -7,6 +7,8 @@ import {
   sliderFromPan, panFromSlider,
 } from './charts/viewport.mjs';
 import { renderChart } from './charts/chart.mjs';
+import { renderGauges } from './charts/gauge.mjs';
+import { renderLanes } from './charts/lanes.mjs';
 import { loadConfig, saveConfig } from './core/config.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
@@ -22,6 +24,8 @@ const scrubber = $('scrubber'), curTimeEl = $('curTime'), totalTimeEl = $('total
 const speedSelect = $('speedSelect'), holder = $('canvasHolder'), canvas = $('chart'), ctx = canvas.getContext('2d');
 const emptyState = $('emptyState'), panSlider = $('panSlider'), panSliderWrap = $('panSliderWrap');
 const zoomIndicator = $('zoomIndicator');
+const zoomControlsEl = document.querySelector('.zoom-controls');
+const viewButtons = document.querySelectorAll('#viewSwitch .view-btn');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
@@ -47,9 +51,25 @@ safeMount('ms3', mountMs3);
 safeMount('peaks', mountPeaks);
 safeMount('export', () => mountExport({ showToast }));
 
+function syncViewButtons(mode) {
+  viewButtons.forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === mode);
+  });
+}
+syncViewButtons(getState().viewMode);
+
+viewButtons.forEach(btn => {
+  btn.addEventListener('click', () => {
+    setState({ viewMode: btn.dataset.mode });
+  });
+});
+
 /* ===== ПОДПИСКА НА СОСТОЯНИЕ ===== */
 
 subscribe((state, changed) => {
+  if (changed.includes('viewMode')) {
+    syncViewButtons(state.viewMode);
+  }
   if (changed.includes('currentFloatIndex')) {
     const N = state.N;
     if (N > 0) {
@@ -58,7 +78,7 @@ subscribe((state, changed) => {
       curTimeEl.textContent = interpolateTimeAt(state.currentFloatIndex).toFixed(4) + 's';
     }
   }
-  if (['currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset'].some(k => changed.includes(k))) {
+  if (['currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset', 'viewMode'].some(k => changed.includes(k))) {
     requestAnimationFrame(drawChart);
   }
 });
@@ -103,11 +123,14 @@ function getDecimatedIndices(seriesKey, s, N, buckets) {
   return indices;
 }
 
-/* ===== ГРАФИК ===== */
+/* ===== ОТРИСОВКА ОСНОВНОГО ВИДА ===== */
 
 function drawChart() {
   const state = getState();
-  const { N, active, seriesByKey, currentFloatIndex, zoomFactor, panOffset } = state;
+  const {
+    N, active, seriesByKey, currentFloatIndex, zoomFactor, panOffset,
+    viewMode = 'gauges',
+  } = state;
 
   const rect = holder.getBoundingClientRect();
   const w = rect.width, h = rect.height;
@@ -123,6 +146,27 @@ function drawChart() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
+  const baseSeries = [];
+  for (const key of active) {
+    const s = seriesByKey[key];
+    if (!s) continue;
+    baseSeries.push({
+      key, name: s.name, unit: s.unit || '',
+      color: s.color, values: s.values, min: s.min, max: s.max,
+    });
+  }
+
+  if (viewMode === 'gauges') {
+    if (zoomControlsEl) zoomControlsEl.style.display = 'none';
+    panSliderWrap.style.display = 'none';
+    if (N > 0) {
+      renderGauges(ctx, { w, h, N, currentFloatIndex, series: baseSeries });
+    }
+    return;
+  }
+
+  if (zoomControlsEl) zoomControlsEl.style.display = '';
+
   const clampedPan = clampPan(panOffset, w, PAD, zoomFactor);
 
   if (zoomFactor <= 1) {
@@ -133,17 +177,19 @@ function drawChart() {
   }
 
   const buckets = decimationBuckets(w, PAD, zoomFactor);
-  const seriesForRender = [];
-  for (const key of active) {
-    const s = seriesByKey[key];
-    if (!s) continue;
-    seriesForRender.push({
-      color: s.color,
-      values: s.values,
-      min: s.min,
-      max: s.max,
-      indices: getDecimatedIndices(key, s, N, buckets),
+  const seriesForRender = baseSeries.map(s => ({
+    ...s,
+    indices: getDecimatedIndices(s.key, s, N, buckets),
+  }));
+
+  if (viewMode === 'lanes') {
+    renderLanes(ctx, {
+      w, h, pad: PAD, N,
+      currentFloatIndex,
+      panOffset: clampedPan, zoomFactor,
+      series: seriesForRender,
     });
+    return;
   }
 
   renderChart(ctx, {
@@ -355,11 +401,12 @@ window.addEventListener('drop', (e) => {
   else handleFileLoad(f);
 });
 
-/* ===== ЗУМ И ПАНОРАМИРОВАНИЕ ===== */
+/* ===== ЗУМ И ПАНОРАМИРОВАНИЕ (работают в режиме полос) ===== */
 
 holder.addEventListener('wheel', (e) => {
   const state = getState();
   if (state.N === 0) return;
+  if (state.viewMode === 'gauges') return;
   e.preventDefault();
   const rect = holder.getBoundingClientRect();
   const mouseX = e.clientX - rect.left;
@@ -369,6 +416,7 @@ holder.addEventListener('wheel', (e) => {
 }, { passive: false });
 
 holder.ondblclick = () => {
+  if (getState().viewMode === 'gauges') return;
   setState({ zoomFactor: 1, panOffset: 0 });
   zoomIndicator.textContent = '1.0×';
 };
