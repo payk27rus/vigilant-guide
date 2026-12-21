@@ -308,3 +308,33 @@ canvas#chart{position:absolute;inset:0;display:block;width:100%;height:100%;}
   color: #ffb020;
   box-shadow: inset 0 0 0 1px rgba(255, 176, 32, 0.45);
 }
+
+.ab-btn { min-width: 26px; padding: 0 6px; font-weight: 700; }
+
+.delta-panel {
+  position: absolute; top: 12px; right: 12px; z-index: 7;
+  background: rgba(10, 12, 16, 0.88);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 8px; padding: 8px 10px;
+  font-size: 11px; color: #c9d1d9; display: none;
+  min-width: 200px; max-width: 300px; backdrop-filter: blur(4px);
+}
+.delta-panel.show { display: block; }
+.dp-title { font-weight: 700; color: #ffb020; margin-bottom: 4px; }
+.dp-row { display: flex; justify-content: space-between; gap: 8px; line-height: 1.55; }
+.dp-row .name { color: #8b949e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100px; }
+.dp-row .val { font-variant-numeric: tabular-nums; }
+.dp-row .delta { color: #7ee787; font-variant-numeric: tabular-nums; }
+.dp-hint { color: #8b949e; }
+
+#eventsList { padding: 8px; overflow-y: auto; height: 100%; box-sizing: border-box; }
+.event-item {
+  padding: 6px 8px; border-radius: 6px; border-left: 3px solid #8b949e;
+  background: rgba(255,255,255,0.03); margin-bottom: 6px; cursor: pointer; font-size: 12px;
+}
+.event-item:hover { background: rgba(255,255,255,0.07); }
+.event-item .ev-time { color: #8b949e; font-size: 10.5px; }
+.event-item .ev-label { color: #e6edf3; margin-top: 2px; }
+.event-item.sev-high { border-left-color: #ff6b6b; }
+.event-item.sev-medium { border-left-color: #ffb020; }
+.event-item.sev-low { border-left-color: #4ec9ff; }
