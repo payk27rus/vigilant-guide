@@ -115,11 +115,22 @@ export function parseMLG(buffer) {
 
   const timeIdx = fields.findIndex(f => f.name.toLowerCase() === 'time');
   const time = timeIdx >= 0 ? cols[timeIdx] : (cols.length > 0 ? cols[0].map((_, i) => i) : []);
-  const series = [];
-  fields.forEach((f, i) => {
+   fields.forEach((f, i) => {
     if (i === timeIdx) return;
     series.push({ key: 'p' + i, name: f.name, unit: f.units, category: 'MLG', values: cols[i] });
   });
 
-  return { time, series, warnings };
+  const timeArr = toFloat64(time);
+  const series = [];
+  fields.forEach((f, i) => {
+    if (i === timeIdx) return;
+    series.push({
+      key: 'p' + i,
+      name: f.name,
+      unit: f.units,
+      category: 'MLG',
+      values: toFloat32(cols[i]),
+    });
+  });
+  return { time: timeArr, series, warnings };
 }
