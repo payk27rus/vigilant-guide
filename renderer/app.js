@@ -1,9 +1,18 @@
 import { parseFile, parseMsq } from './parsers/client.mjs';
 import { decimateIndices } from './charts/decimate.mjs';
+import {
+  DEFAULT_PAD,
+  xForIndex, yForVal,
+  decimationBuckets, clampPan, zoomAtCursor,
+  sliderFromPan, panFromSlider,
+  interpolateValue,
+} from './charts/viewport.mjs';
+import { renderChart } from './charts/chart.mjs';
+import { loadConfig, saveConfig } from './core/config.mjs';
 
-const CONFIG_KEY = 'mlvlg_engine_config';
-const DEFAULT_CONFIG = { modelKey: 'custom', injectorSize: 440, fuelPressure: 3.0, cylinders: 4, displacement: 2.0, aspiration: 'turbo', fuelType: '98' };
-let ENGINE_CONFIG = JSON.parse(localStorage.getItem(CONFIG_KEY) || JSON.stringify(DEFAULT_CONFIG));
+let ENGINE_CONFIG = loadConfig();
+let injectorSize = ENGINE_CONFIG.injectorSize;
+let fuelPressure = ENGINE_CONFIG.fuelPressure;
 
 let DATA = { time: [], series: [] };
 let N = 0;
@@ -13,19 +22,14 @@ let currentFloatIndex = 0;
 let playing = false, loopPlayback = false;
 let playRAF = null, lastFrameTime = null;
 let zoomFactor = 1, panOffset = 0;
-let injectorSize = ENGINE_CONFIG.injectorSize;
-let cylinderCount = ENGINE_CONFIG.cylinders;
-let fuelPressure = ENGINE_CONFIG.fuelPressure;
 
 let tableXAxis = 'RPM', tableYAxis = 'MAP', tableCellChannelName = 'AFR';
 let tableBinsX = 10, tableBinsY = 10;
 let tableAgg = null;
 let MS3_DATA = null, ms3TableType = 've';
 
-// Кэш децимации: seriesKey → { buckets, indices }
 const decimateCache = new Map();
-
-const PAD = { top: 16, right: 16, bottom: 22, left: 16 };
+const PAD = DEFAULT_PAD;
 const $ = id => document.getElementById(id);
 
 const scrubber = $('scrubber'), curTimeEl = $('curTime'), totalTimeEl = $('totalTime'), playBtn = $('playBtn');
@@ -65,37 +69,14 @@ function interpolateTimeAt(fIdx) {
   return i0 === i1 ? DATA.time[i0] : DATA.time[i0] + (DATA.time[i1] - DATA.time[i0]) * (fIdx - i0);
 }
 function getInterpolatedValue(series, fIdx) {
-  if (!series || !series.values) return null;
-  fIdx = Math.max(0, Math.min(N - 1, fIdx));
-  const i0 = Math.floor(fIdx), i1 = Math.min(N - 1, i0 + 1), frac = fIdx - i0;
-  const v0 = series.values[i0], v1 = series.values[i1];
-  if (v0 === null || !isFinite(v0)) return (v1 === null || !isFinite(v1)) ? null : v1;
-  if (v1 === null || !isFinite(v1)) return v0;
-  return v0 + (v1 - v0) * frac;
+  if (!series) return null;
+  return interpolateValue(series.values, fIdx, N);
 }
-
-function xForIndex(i, w) { return PAD.left + panOffset + (i / Math.max(1, N - 1)) * (w - PAD.left - PAD.right) * zoomFactor; }
-function yForVal(v, s, h) { return PAD.top + (h - PAD.top - PAD.bottom) * (1 - (v - s.min) / (s.max - s.min || 1)); }
 
 function updatePanSlider(w) {
   if (zoomFactor <= 1) { panSliderWrap.style.display = 'none'; return; }
   panSliderWrap.style.display = 'flex';
-  const usableW = w - PAD.left - PAD.right;
-  const zoomedW = usableW * zoomFactor;
-  const maxPan = zoomedW - usableW;
-  const percent = maxPan > 0 ? (-panOffset / maxPan) * 100 : 0;
-  panSlider.value = percent;
-}
-
-function clampPan(w) {
-  const usableW = w - PAD.left - PAD.right;
-  const zoomedW = usableW * zoomFactor;
-  if (zoomedW <= usableW) {
-    panOffset = (usableW - zoomedW) / 2;
-  } else {
-    panOffset = Math.max(-(zoomedW - usableW), Math.min(0, panOffset));
-  }
-  updatePanSlider(w);
+  panSlider.value = sliderFromPan(panOffset, w, PAD, zoomFactor);
 }
 
 function drawChart() {
@@ -109,52 +90,32 @@ function drawChart() {
     canvas.height = Math.round(h * dpr);
     canvas.style.width = w+'px';
     canvas.style.height = h+'px';
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  clampPan(w);
 
-  const usableW = w - PAD.left - PAD.right;
-  const buckets = Math.max(1, Math.round(usableW * zoomFactor));
+  panOffset = clampPan(panOffset, w, PAD, zoomFactor);
+  updatePanSlider(w);
 
-  [...active].forEach(key => {
-    const s = seriesByKey[key]; if(!s) return;
-    ctx.beginPath();
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = 1.5;
-    let started = false;
-    const indices = getDecimatedIndices(key, s, buckets);
-    for (let j = 0; j < indices.length; j++) {
-      const i = indices[j];
-      const v = s.values[i];
-      if (v === null || !isFinite(v)) { started = false; continue; }
-      const x = xForIndex(i, w), y = yForVal(v, s, h);
-      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  });
+  const buckets = decimationBuckets(w, PAD, zoomFactor);
+  const seriesForRender = [];
+  for (const key of active) {
+    const s = seriesByKey[key];
+    if (!s) continue;
+    seriesForRender.push({
+      color: s.color,
+      values: s.values,
+      min: s.min,
+      max: s.max,
+      indices: getDecimatedIndices(key, s, buckets),
+    });
+  }
 
-  const px = xForIndex(currentFloatIndex, w);
-  ctx.strokeStyle = 'rgba(255,176,32,0.8)';
-  ctx.lineWidth = 1.2;
-  ctx.setLineDash([3,3]);
-  ctx.beginPath();
-  ctx.moveTo(px, PAD.top);
-  ctx.lineTo(px, h - PAD.bottom);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  [...active].forEach(key => {
-    const s = seriesByKey[key]; if(!s) return;
-    const val = getInterpolatedValue(s, currentFloatIndex);
-    if (val !== null) {
-      const y = yForVal(val, s, h);
-      ctx.beginPath();
-      ctx.fillStyle = s.color;
-      ctx.arc(px, y, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.arc(px, y, 4, 0, Math.PI * 2); ctx.stroke();
-    }
+  renderChart(ctx, {
+    w, h, pad: PAD, N,
+    currentFloatIndex,
+    panOffset, zoomFactor,
+    series: seriesForRender,
   });
 }
 
@@ -563,15 +524,11 @@ holder.addEventListener('wheel', (e) => {
 
   const rect = holder.getBoundingClientRect();
   const mouseX = e.clientX - rect.left;
-  const oldZoom = zoomFactor;
 
-  zoomFactor = Math.max(0.1, Math.min(50, zoomFactor * (e.deltaY > 0 ? 0.85 : 1.15)));
+  const result = zoomAtCursor(zoomFactor, panOffset, mouseX, rect.width, PAD, e.deltaY);
+  zoomFactor = result.zoomFactor;
+  panOffset = result.panOffset;
 
-  const usableW = rect.width - PAD.left - PAD.right;
-  const norm = (mouseX - PAD.left - panOffset) / (usableW * oldZoom);
-  panOffset = mouseX - PAD.left - norm * usableW * zoomFactor;
-
-  clampPan(rect.width);
   $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×';
   requestAnimationFrame(drawChart);
 }, { passive: false });
@@ -595,10 +552,7 @@ $('zoomResetBtn').onclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndica
 panSlider.oninput = () => {
   if (N === 0) return;
   const rect = holder.getBoundingClientRect();
-  const usableW = rect.width - PAD.left - PAD.right;
-  const zoomedW = usableW * zoomFactor;
-  const maxPan = zoomedW - usableW;
-  panOffset = -(panSlider.value / 100) * maxPan;
+  panOffset = panFromSlider(panSlider.value, rect.width, PAD, zoomFactor);
   requestAnimationFrame(drawChart);
 };
 
@@ -628,7 +582,7 @@ $('emSaveBtn').onclick = () => {
   ENGINE_CONFIG.cylinders = parseInt($('cfgCyl').value) || 4;
   injectorSize = parseFloat($('cfgInj').value) || 440;
   fuelPressure = parseFloat($('cfgPress').value) || 3.0;
-  localStorage.setItem(CONFIG_KEY, JSON.stringify(ENGINE_CONFIG));
+  saveConfig(ENGINE_CONFIG);
   showToast('Настройки сохранены');
   $('emCloseBtn').click();
 };
