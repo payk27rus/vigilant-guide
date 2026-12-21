@@ -10,12 +10,16 @@ import { renderChart } from './charts/chart.mjs';
 import { renderGauges } from './charts/gauge.mjs';
 import { renderLanes } from './charts/lanes.mjs';
 import { loadConfig, saveConfig } from './core/config.mjs';
+import { buildVirtualChannels } from './core/virtual.mjs';
+import { detectEvents } from './core/events.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
 import { mountMs3 } from './ui/ms3.mjs';
 import { mountPeaks } from './ui/peaks.mjs';
 import { mountExport } from './ui/export.mjs';
+import { mountCursors } from './ui/cursors.mjs';
+import { mountEvents } from './ui/events.mjs';
 
 const PAD = DEFAULT_PAD;
 const $ = id => document.getElementById(id);
@@ -29,8 +33,6 @@ const viewButtons = document.querySelectorAll('#viewSwitch .view-btn');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
-
-/* ===== ИНИЦИАЛИЗАЦИЯ ===== */
 
 const initialCfg = loadConfig();
 setState({
@@ -50,26 +52,18 @@ safeMount('table', mountTable);
 safeMount('ms3', mountMs3);
 safeMount('peaks', mountPeaks);
 safeMount('export', () => mountExport({ showToast }));
+safeMount('cursors', mountCursors);
+safeMount('events', mountEvents);
 
 function syncViewButtons(mode) {
-  viewButtons.forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.mode === mode);
-  });
+  viewButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
 }
 syncViewButtons(getState().viewMode);
-
-viewButtons.forEach(btn => {
-  btn.addEventListener('click', () => {
-    setState({ viewMode: btn.dataset.mode });
-  });
-});
-
-/* ===== ПОДПИСКА НА СОСТОЯНИЕ ===== */
+viewButtons.forEach(btn => btn.addEventListener('click', () => setState({ viewMode: btn.dataset.mode })));
 
 subscribe((state, changed) => {
-  if (changed.includes('viewMode')) {
-    syncViewButtons(state.viewMode);
-  }
+  if (changed.includes('viewMode')) syncViewButtons(state.viewMode);
+  if (changed.includes('playing')) playBtn.textContent = state.playing ? '⏸' : '▶';
   if (changed.includes('currentFloatIndex')) {
     const N = state.N;
     if (N > 0) {
@@ -78,12 +72,11 @@ subscribe((state, changed) => {
       curTimeEl.textContent = interpolateTimeAt(state.currentFloatIndex).toFixed(4) + 's';
     }
   }
-  if (['currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset', 'viewMode'].some(k => changed.includes(k))) {
+  if (['currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset', 'viewMode', 'cursorA', 'cursorB', 'events']
+      .some(k => changed.includes(k))) {
     requestAnimationFrame(drawChart);
   }
 });
-
-/* ===== ХЕЛПЕРЫ ===== */
 
 function showToast(text) {
   const el = $('toast'); if (!el) return;
@@ -123,13 +116,20 @@ function getDecimatedIndices(seriesKey, s, N, buckets) {
   return indices;
 }
 
-/* ===== ОТРИСОВКА ОСНОВНОГО ВИДА ===== */
+function maxOfValues(values) {
+  let m = -Infinity;
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i];
+    if (Number.isFinite(v) && v > m) m = v;
+  }
+  return m === -Infinity ? null : m;
+}
 
 function drawChart() {
   const state = getState();
   const {
     N, active, seriesByKey, currentFloatIndex, zoomFactor, panOffset,
-    viewMode = 'gauges',
+    viewMode = 'gauges', cursorA, cursorB, events = [],
   } = state;
 
   const rect = holder.getBoundingClientRect();
@@ -159,22 +159,15 @@ function drawChart() {
   if (viewMode === 'gauges') {
     if (zoomControlsEl) zoomControlsEl.style.display = 'none';
     panSliderWrap.style.display = 'none';
-    if (N > 0) {
-      renderGauges(ctx, { w, h, N, currentFloatIndex, series: baseSeries });
-    }
+    if (N > 0) renderGauges(ctx, { w, h, N, currentFloatIndex, series: baseSeries });
     return;
   }
 
   if (zoomControlsEl) zoomControlsEl.style.display = '';
 
   const clampedPan = clampPan(panOffset, w, PAD, zoomFactor);
-
-  if (zoomFactor <= 1) {
-    panSliderWrap.style.display = 'none';
-  } else {
-    panSliderWrap.style.display = 'flex';
-    panSlider.value = sliderFromPan(clampedPan, w, PAD, zoomFactor);
-  }
+  if (zoomFactor <= 1) panSliderWrap.style.display = 'none';
+  else { panSliderWrap.style.display = 'flex'; panSlider.value = sliderFromPan(clampedPan, w, PAD, zoomFactor); }
 
   const buckets = decimationBuckets(w, PAD, zoomFactor);
   const seriesForRender = baseSeries.map(s => ({
@@ -184,23 +177,17 @@ function drawChart() {
 
   if (viewMode === 'lanes') {
     renderLanes(ctx, {
-      w, h, pad: PAD, N,
-      currentFloatIndex,
-      panOffset: clampedPan, zoomFactor,
-      series: seriesForRender,
+      w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
+      series: seriesForRender, cursorA, cursorB, events,
     });
     return;
   }
 
   renderChart(ctx, {
-    w, h, pad: PAD, N,
-    currentFloatIndex,
-    panOffset: clampedPan, zoomFactor,
-    series: seriesForRender,
+    w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
+    series: seriesForRender, cursorA, cursorB, events,
   });
 }
-
-/* ===== ЗАГРУЗКА ЛОГА ===== */
 
 async function handleFileLoad(file) {
   if (!file) return;
@@ -214,11 +201,19 @@ async function handleFileLoad(file) {
 
     if (!data.time || data.time.length === 0) throw new Error('Файл не содержит данных');
 
+    const Nparsed = data.time.length;
+    const virtual = buildVirtualChannels(data.series, Nparsed);
+    if (virtual.length) data.series = data.series.concat(virtual);
+
     const seriesByKey = {};
     data.series.forEach((s, i) => {
       s.color = `hsl(${(i * 137.508) % 360}, 78%, 62%)`;
       let mn = Infinity, mx = -Infinity;
-      for (let v of s.values) { if (v === null) continue; if (v < mn) mn = v; if (v > mx) mx = v; }
+      for (let v of s.values) {
+        if (!Number.isFinite(v)) continue;
+        if (v < mn) mn = v;
+        if (v > mx) mx = v;
+      }
       s.min = mn !== Infinity ? mn : 0;
       s.max = mx !== -Infinity ? mx : 1;
       seriesByKey[s.key] = s;
@@ -231,6 +226,7 @@ async function handleFileLoad(file) {
     }
 
     decimateCache.clear();
+    const events = detectEvents(data.series, data.time);
 
     totalTimeEl.textContent = (data.time.length > 0 ? data.time[data.time.length - 1].toFixed(3) : '0.000') + 's';
     scrubber.max = Math.max(0, data.time.length - 1);
@@ -243,6 +239,9 @@ async function handleFileLoad(file) {
       seriesByKey,
       active,
       currentFloatIndex: 0,
+      cursorA: null,
+      cursorB: null,
+      events,
     });
     showToast('Загружено: ' + file.name);
   } catch (e) {
@@ -250,8 +249,6 @@ async function handleFileLoad(file) {
     alert('Ошибка: ' + e.message);
   }
 }
-
-/* ===== MSQ ЗАГРУЗКА ===== */
 
 async function loadMsqFromText(text) {
   try {
@@ -270,17 +267,14 @@ $('msqInput').onchange = async (e) => {
 };
 $('ms3TableSelect').onchange = (e) => setState({ ms3TableType: e.target.value });
 
-/* ===== ИИ АССИСТЕНТ ===== */
-
 $('aiBtn').onclick = () => {
   const state = getState();
   if (state.N === 0) return showToast('Сначала загрузите лог!');
   const { DATA, ENGINE_CONFIG, injectorSize, fuelPressure, N } = state;
   const rpmS = DATA.series.find(s => s.name === 'RPM');
   const mapS = DATA.series.find(s => s.name === 'MAP');
-  let maxRpm = 0, maxMap = 0;
-  if (rpmS) maxRpm = Math.max(...rpmS.values.filter(v => v !== null && isFinite(v)));
-  if (mapS) maxMap = Math.max(...mapS.values.filter(v => v !== null && isFinite(v)));
+  const maxRpm = rpmS ? (maxOfValues(rpmS.values) ?? 0) : 0;
+  const maxMap = mapS ? (maxOfValues(mapS.values) ?? 0) : 0;
 
   const prompt = `Ты — профессиональный инженер-калибровщик ЭБУ. Проанализируй данные лога и настройки двигателя. Найди потенциальные проблемы.
 
@@ -306,8 +300,6 @@ $('aiBtn').onclick = () => {
 };
 $('aiCloseBtn').onclick = () => $('aiModal').classList.remove('open');
 $('aiCopyBtn').onclick = () => { $('aiPrompt').select(); document.execCommand('copy'); showToast('Скопировано!'); };
-
-/* ===== УПРАВЛЕНИЕ ВОСПРОИЗВЕДЕНИЕМ ===== */
 
 function stopPlaying() {
   setState({ playing: false });
@@ -341,7 +333,7 @@ function playTick(ts) {
 
 playBtn.onclick = () => {
   const state = getState();
-  if (state.playing) { stopPlaying(); }
+  if (state.playing) stopPlaying();
   else { if (state.currentFloatIndex >= state.N - 1) setFloatIndex(0); startPlaying(); }
 };
 $('prevBtn').onclick = () => { stopPlaying(); setFloatIndex(getState().currentFloatIndex - 1); };
@@ -353,18 +345,21 @@ $('loopBtn').onclick = () => {
 };
 scrubber.oninput = () => { stopPlaying(); setFloatIndex(parseFloat(scrubber.value)); };
 
-/* ===== КЛАВИАТУРА ===== */
-
 window.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
   const isFormEl = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || e.target.isContentEditable;
   if (isFormEl) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+  const key = e.key.toLowerCase();
+  if (key === 'a') { setState({ cursorA: getState().currentFloatIndex }); showToast('Курсор A установлен'); return; }
+  if (key === 'b') { setState({ cursorB: getState().currentFloatIndex }); showToast('Курсор B установлен'); return; }
+  if (key === 'c') { setState({ cursorA: null, cursorB: null }); showToast('Курсоры A/B сброшены'); return; }
+
   if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
   if (e.key === 'ArrowLeft') { stopPlaying(); setFloatIndex(getState().currentFloatIndex - (e.shiftKey ? 10 : 1)); }
   if (e.key === 'ArrowRight') { stopPlaying(); setFloatIndex(getState().currentFloatIndex + (e.shiftKey ? 10 : 1)); }
 });
-
-/* ===== ТАБЫ ПРАВОЙ ПАНЕЛИ ===== */
 
 document.querySelectorAll('.ro-tab').forEach(tab => {
   tab.onclick = () => {
@@ -374,8 +369,6 @@ document.querySelectorAll('.ro-tab').forEach(tab => {
     document.querySelector(`.ro-pane[data-pane="${tab.dataset.tab}"]`).classList.add('active');
   };
 });
-
-/* ===== ДИАЛОГИ ===== */
 
 async function openLogDialog() {
   if (window.electronAPI && window.electronAPI.isElectron) {
@@ -401,12 +394,9 @@ window.addEventListener('drop', (e) => {
   else handleFileLoad(f);
 });
 
-/* ===== ЗУМ И ПАНОРАМИРОВАНИЕ (работают в режиме полос) ===== */
-
 holder.addEventListener('wheel', (e) => {
   const state = getState();
-  if (state.N === 0) return;
-  if (state.viewMode === 'gauges') return;
+  if (state.N === 0 || state.viewMode === 'gauges') return;
   e.preventDefault();
   const rect = holder.getBoundingClientRect();
   const mouseX = e.clientX - rect.left;
@@ -450,8 +440,6 @@ panSlider.oninput = () => {
   setState({ panOffset: newPan });
 };
 
-/* ===== МЕНЮ НАСТРОЕК ===== */
-
 function openEngineDrawer() {
   const { ENGINE_CONFIG, injectorSize, fuelPressure } = getState();
   const emBody = $('emBody');
@@ -492,11 +480,10 @@ $('emSaveBtn').onclick = () => {
   $('emCloseBtn').click();
 };
 
-/* ===== ПРОЧЕЕ ===== */
-
 window.addEventListener('resize', () => requestAnimationFrame(drawChart));
 
 if (window.electronAPI && window.electronAPI.isElectron) {
   window.electronAPI.onTriggerOpen(openLogDialog);
 }
+
 window.__appReady = true;
