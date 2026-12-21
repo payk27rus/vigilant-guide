@@ -1,3 +1,6 @@
+import { parseFile } from './parsers/index.mjs';
+import { parseMSQ } from './parsers/msq.mjs';
+
 const CONFIG_KEY = 'mlvlg_engine_config';
 const DEFAULT_CONFIG = { modelKey: 'custom', injectorSize: 440, fuelPressure: 3.0, cylinders: 4, displacement: 2.0, aspiration: 'turbo', fuelType: '98' };
 let ENGINE_CONFIG = JSON.parse(localStorage.getItem(CONFIG_KEY) || JSON.stringify(DEFAULT_CONFIG));
@@ -64,10 +67,7 @@ function xForIndex(i, w) { return PAD.left + panOffset + (i / Math.max(1, N - 1)
 function yForVal(v, s, h) { return PAD.top + (h - PAD.top - PAD.bottom) * (1 - (v - s.min) / (s.max - s.min || 1)); }
 
 function updatePanSlider(w) {
-  if (zoomFactor <= 1) {
-    panSliderWrap.style.display = 'none';
-    return;
-  }
+  if (zoomFactor <= 1) { panSliderWrap.style.display = 'none'; return; }
   panSliderWrap.style.display = 'flex';
   const usableW = w - PAD.left - PAD.right;
   const zoomedW = usableW * zoomFactor;
@@ -190,92 +190,19 @@ function updateReadouts() {
   });
 }
 
-function parseMLG(buffer) {
-  const dv = new DataView(buffer), u8 = new Uint8Array(buffer);
-  const readStr = (off, len) => { let s = ''; for (let i = 0; i < len; i++) { const c = u8[off + i]; if (c === 0) break; s += String.fromCharCode(c); } return s.trim(); };
-  if (readStr(0, 6).indexOf('MLVLG') !== 0) throw new Error('Не MLVLG-файл');
-  const version = dv.getUint16(6);
-  let p, dataBegin, numFields;
-  if (version === 1) { dataBegin = dv.getUint32(14); numFields = dv.getUint16(20); p = 22; } else { dataBegin = dv.getUint32(16); numFields = dv.getUint16(22); p = 24; }
-  const FIELD_LEN = version === 1 ? 55 : 89, NAME_LEN = 34, UNITS_LEN = 10;
-  const SIZE = {0:1,1:1,2:2,3:2,4:4,5:4,6:8,7:4,10:1,11:2,12:4};
-  const fields = []; let payloadSize = 0;
-  for (let i = 0; i < numFields; i++) {
-    const base = p + i * FIELD_LEN, type = u8[base];
-    const name = readStr(base + 1, NAME_LEN), units = readStr(base + 1 + NAME_LEN, UNITS_LEN);
-    let scale = 1, transform = 0;
-    if (type < 10) { const q = base + 1 + NAME_LEN + UNITS_LEN + 1; scale = dv.getFloat32(q); transform = dv.getFloat32(q + 4); }
-    const size = SIZE[type] != null ? SIZE[type] : 1;
-    fields.push({ type, name, units, scale, transform, size });
-    payloadSize += size;
-  }
-  const readVal = (o, type) => {
-    switch (type) {
-      case 0: case 10: return dv.getUint8(o); case 1: return dv.getInt8(o); case 2: case 11: return dv.getUint16(o);
-      case 3: return dv.getInt16(o); case 4: case 12: return dv.getUint32(o); case 5: return dv.getInt32(o);
-      case 6: return Number(dv.getBigInt64(o)); case 7: return dv.getFloat32(o); default: return 0;
-    }
-  };
-  const cols = fields.map(() => []);
-  const dataStride = 4 + payloadSize + 1, markerStride = 4 + 50;
-  let o = dataBegin;
-  while (o + 1 <= buffer.byteLength) {
-    const bt = u8[o];
-    if (bt === 0) {
-      if (o + dataStride > buffer.byteLength) break;
-      let fo = o + 4;
-      for (let i = 0; i < numFields; i++) { const f = fields[i]; cols[i].push(readVal(fo, f.type) * f.scale + f.transform); fo += f.size; }
-      o += dataStride;
-    } else if (bt === 1) { if (o + markerStride > buffer.byteLength) break; o += markerStride; } else break;
-  }
-  const timeIdx = fields.findIndex(f => f.name.toLowerCase() === 'time');
-  const time = timeIdx >= 0 ? cols[timeIdx] : (cols.length > 0 ? cols[0].map((_, i) => i) : []);
-  const series = [];
-  fields.forEach((f, i) => { if (i === timeIdx) return; series.push({ key: 'p' + i, name: f.name, unit: f.units, category: 'MLG', values: cols[i] }); });
-  return { time, series };
-}
-
-function parseCSV(text) {
-  const clean = s => s == null ? '' : String(s).trim().replace(/^"|"$/g, '');
-  const lines = text.split(/\r?\n/).filter(l => l.trim());
-  if (lines.length < 2) throw new Error('Файл пуст');
-  const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') ? ';' : ',');
-  const header = lines[0].split(delim).map(clean);
-  const timeIdx = header.findIndex(h => /time/i.test(h));
-  if (timeIdx === -1) throw new Error('Нет колонки Time');
-  const data = { time: [], series: [] };
-  const meta = header.map((h, idx) => {
-    if (idx === timeIdx) return null;
-    const m = h.match(/^(.+?)\s*\(([^)]*)\)\s*$/);
-    return { idx, name: m ? m[1] : h, unit: m ? m[2] : '' };
-  }).filter(Boolean);
-  meta.forEach((m, i) => { data.series[i] = { key: 'p'+i, name: m.name, unit: m.unit, values: [] }; });
-  for (let i = 1; i < lines.length; i++) {
-    const cells = lines[i].split(delim);
-    const t = parseFloat(clean(cells[timeIdx]));
-    if (isNaN(t)) continue;
-    data.time.push(t);
-    meta.forEach((m, col) => {
-      const v = parseFloat(clean(cells[m.idx]));
-      data.series[col].values.push(isNaN(v) ? null : v);
-    });
-  }
-  return data;
-}
-
 async function handleFileLoad(file) {
   if (!file) return;
   try {
-    let data;
-    const ext = file.name.split('.').pop().toLowerCase();
-    if (ext === 'mlg') data = parseMLG(await file.arrayBuffer());
-    else if (ext === 'csv') data = parseCSV(await file.text());
-    else if (ext === 'json') data = JSON.parse(await file.text());
-    else throw new Error('Формат не поддерживается');
+    const data = await parseFile(file);
+    if (data.warnings?.length) {
+      data.warnings.forEach(w => console.warn('[parser]', w));
+      showToast(data.warnings[0]);
+    }
 
-    DATA = data; N = DATA.time.length;
+    N = data.time.length;
     if (N === 0) throw new Error('Файл не содержит данных');
 
+    DATA = data;
     seriesByKey = {};
     DATA.series.forEach((s, i) => {
       s.color = `hsl(${(i * 137.508) % 360}, 78%, 62%)`;
@@ -289,7 +216,7 @@ async function handleFileLoad(file) {
     active.clear();
     ['RPM', 'MAP', 'AFR'].forEach(n => { const s = DATA.series.find(x => x.name === n); if (s) active.add(s.key); });
     if (active.size === 0) {
-      for(let i=0; i<Math.min(3, DATA.series.length); i++) active.add(DATA.series[i].key);
+      for (let i = 0; i < Math.min(3, DATA.series.length); i++) active.add(DATA.series[i].key);
     }
 
     totalTimeEl.textContent = (N > 0 ? DATA.time[N-1].toFixed(3) : '0.000') + 's';
@@ -302,7 +229,7 @@ async function handleFileLoad(file) {
     recomputeTableAgg();
     setFloatIndex(0);
     showToast('Загружено: ' + file.name);
-  } catch(e) {
+  } catch (e) {
     console.error(e);
     alert('Ошибка: ' + e.message);
   }
@@ -409,34 +336,21 @@ function updateActiveCell() {
   if (cell) cell.classList.add('on');
 }
 
-/* ===== MSQ ПАРСЕР ===== */
-function extractMSQTable(text, tableName) {
-    let regex = new RegExp(`<constant[^>]*name="${tableName}"[^>]*>([\\s\\S]*?)<\\/constant>`, 'i');
-    let match = text.match(regex);
-    if (match && match[1]) return match[1].split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
-    regex = new RegExp(`<constant[^>]*name="${tableName}"[^>]*value="([^"]+)"`, 'i');
-    match = text.match(regex);
-    if (match && match[1]) return match[1].split(/[\s,]+/).map(Number).filter(n => !isNaN(n));
-    return null;
+/* ===== MSQ ЗАГРУЗКА ===== */
+async function loadMsqFromText(text) {
+  try {
+    MS3_DATA = parseMSQ(text);
+    showToast('Прошивка MS3 загружена!');
+    renderMs3Table();
+  } catch (err) {
+    alert('Ошибка MSQ: ' + err.message);
+  }
 }
 
 $('loadMsqBtn').onclick = () => $('msqInput').click();
 $('msqInput').onchange = async (e) => {
   if (!e.target.files.length) return;
-  try {
-    const text = await e.target.files[0].text();
-    const ve = extractMSQTable(text, 'veTable1Tbl') || extractMSQTable(text, 'veTable1');
-    const afr = extractMSQTable(text, 'afrTable1Tbl') || extractMSQTable(text, 'afrTable1');
-    const adv = extractMSQTable(text, 'advanceTable1Tbl') || extractMSQTable(text, 'advanceTable1');
-
-    const rpmBins = extractMSQTable(text, 'veTable1RpmBins') || extractMSQTable(text, 'rpmBins') || [500,800,1100,1400,1700,2000,2300,2600,3000,3500,4000,4500,5000,5500,6000,7000];
-    const mapBins = extractMSQTable(text, 'veTable1MapBins') || extractMSQTable(text, 'mapBins') || [20,30,40,50,60,70,80,90,100,110,120,140,160,180,200,250];
-
-    MS3_DATA = { ve, afr, adv, rpmBins, mapBins };
-    if (!MS3_DATA.ve) throw new Error("Таблицы VE не найдены в файле MSQ.");
-    showToast("Прошивка MS3 загружена!");
-    renderMs3Table();
-  } catch(err) { alert("Ошибка MSQ: " + err.message); }
+  await loadMsqFromText(await e.target.files[0].text());
 };
 
 $('ms3TableSelect').onchange = (e) => { ms3TableType = e.target.value; renderMs3Table(); };
@@ -447,7 +361,7 @@ function renderMs3Table() {
   grid.innerHTML = '';
   if (!MS3_DATA) return;
   const tableArr = MS3_DATA[ms3TableType];
-  if (!tableArr) { $('ms3Readout').textContent = "Эта таблица отсутствует"; return; }
+  if (!tableArr) { $('ms3Readout').textContent = 'Эта таблица отсутствует'; return; }
 
   for (let r = 15; r >= 0; r--) {
     for (let c = 0; c < 16; c++) {
@@ -472,16 +386,12 @@ function renderMs3Table() {
   const yAxisEl = $('ms3YAxis');
   if (xAxisEl && MS3_DATA.rpmBins) {
     let html = '';
-    MS3_DATA.rpmBins.forEach((val, i) => {
-      if (i % 2 === 0) html += `<span>${val}</span>`;
-    });
+    MS3_DATA.rpmBins.forEach((val, i) => { if (i % 2 === 0) html += `<span>${val}</span>`; });
     xAxisEl.innerHTML = html;
   }
   if (yAxisEl && MS3_DATA.mapBins) {
     let html = '';
-    for (let i = 15; i >= 0; i -= 2) {
-      html += `<span>${MS3_DATA.mapBins[i]}</span>`;
-    }
+    for (let i = 15; i >= 0; i -= 2) html += `<span>${MS3_DATA.mapBins[i]}</span>`;
     yAxisEl.innerHTML = html;
   }
 
@@ -621,15 +531,13 @@ $('fileInput').onchange = (e) => { if (e.target.files.length > 0) handleFileLoad
 window.ondragover = (e) => e.preventDefault();
 window.ondrop = (e) => {
   e.preventDefault();
-  if (e.dataTransfer.files.length > 0) {
-    if (e.dataTransfer.files[0].name.endsWith('.msq')) {
-      $('msqInput').files = e.dataTransfer.files;
-      $('msqInput').onchange({target: $('msqInput')});
-    } else handleFileLoad(e.dataTransfer.files[0]);
-  }
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  if (f.name.endsWith('.msq')) f.text().then(loadMsqFromText);
+  else handleFileLoad(f);
 };
 
-/* ===== ИСПРАВЛЕННЫЙ ЗУМ И ПАНОРАМИРОВАНИЕ ===== */
+/* ===== ЗУМ И ПАНОРАМИРОВАНИЕ ===== */
 holder.addEventListener('wheel', (e) => {
   if (N === 0) return;
   e.preventDefault();
@@ -709,7 +617,6 @@ $('emSaveBtn').onclick = () => {
 window.onresize = () => requestAnimationFrame(drawChart);
 renderParamsList('');
 
-/* ===== МЕНЮ «ФАЙЛ → ОТКРЫТЬ…» ===== */
 if (window.electronAPI?.isElectron) {
   window.electronAPI.onTriggerOpen(openLogDialog);
 }
