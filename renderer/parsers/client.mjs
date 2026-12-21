@@ -1,6 +1,3 @@
-// Клиент к Worker-парсеру. Держит один экземпляр Worker,
-// умеет fallback на главный поток, если Worker сломался.
-
 import { parseFile as parseFileSync } from './index.mjs';
 
 let worker = null;
@@ -8,8 +5,23 @@ let workerBroken = false;
 let nextId = 1;
 const pending = new Map();
 
+const WORKER_TIMEOUT_MS = 15000;
+
+function isAsarRuntime() {
+  try {
+    return typeof location !== 'undefined' && /\.asar(\/|\\|$)/i.test(location.href);
+  } catch {
+    return false;
+  }
+}
+
 function ensureWorker() {
   if (workerBroken) throw new Error('worker is broken');
+  if (isAsarRuntime()) {
+    // В app.asar module-worker по file:// не загружается — сразу идём в fallback.
+    workerBroken = true;
+    throw new Error('worker disabled in asar');
+  }
   if (worker) return worker;
 
   try {
@@ -24,6 +36,7 @@ function ensureWorker() {
     const { id, ok, result, error } = ev.data;
     const p = pending.get(id);
     if (!p) return;
+    clearTimeout(p.timer);
     pending.delete(id);
     if (ok) p.resolve(result);
     else p.reject(new Error(error || 'Parse error'));
@@ -33,6 +46,7 @@ function ensureWorker() {
     console.error('[worker]', err);
     workerBroken = true;
     for (const [, p] of pending) {
+      clearTimeout(p.timer);
       p.reject(new Error('Worker error: ' + (err.message || 'unknown')));
     }
     pending.clear();
@@ -47,7 +61,15 @@ function send(msg, transfer) {
   const w = ensureWorker();
   const id = nextId++;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      const p = pending.get(id);
+      if (p) {
+        pending.delete(id);
+        reject(new Error('Worker timeout'));
+      }
+    }, WORKER_TIMEOUT_MS);
+
+    pending.set(id, { resolve, reject, timer });
     w.postMessage({ id, ...msg }, transfer || []);
   });
 }
@@ -69,22 +91,25 @@ async function parseMsqAsync(text) {
   return send({ kind: 'msq', text });
 }
 
-// Публичный API: сначала пробуем Worker, при поломке — главный поток.
 export async function parseFile(file) {
-  try {
-    return await parseFileAsync(file);
-  } catch (e) {
-    console.warn('[client] worker failed, fallback to main thread:', e.message);
-    return parseFileSync(file);
+  if (!isAsarRuntime()) {
+    try {
+      return await parseFileAsync(file);
+    } catch (e) {
+      console.warn('[client] worker failed, fallback to main thread:', e.message);
+    }
   }
+  return parseFileSync(file);
 }
 
 export async function parseMsq(text) {
-  try {
-    return await parseMsqAsync(text);
-  } catch (e) {
-    console.warn('[client] worker failed for MSQ, fallback:', e.message);
-    const { parseMSQ } = await import('./msq.mjs');
-    return parseMSQ(text);
+  if (!isAsarRuntime()) {
+    try {
+      return await parseMsqAsync(text);
+    } catch (e) {
+      console.warn('[client] worker failed for MSQ, fallback:', e.message);
+    }
   }
+  const { parseMSQ } = await import('./msq.mjs');
+  return parseMSQ(text);
 }
