@@ -33,8 +33,17 @@ setState({
   injectorSize: initialCfg.injectorSize,
   fuelPressure: initialCfg.fuelPressure,
 });
+setState({
+      fileName: file.name,
+      DATA: data,
+      N: data.time.length,
+      seriesByKey,
+      active,
+      currentFloatIndex: 0,
+    });
 
 mountParams();
+mountExport({ showToast });
 mountPeaks();
 mountReadouts();
 mountTable();
