@@ -1,6 +1,9 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const CH = require('./shared/ipc-channels');
+
+const MAX_FILE_SIZE = 512 * 1024 * 1024; // 512 МБ — защита от OOM
 
 let mainWindow = null;
 
@@ -10,7 +13,9 @@ function createWindow() {
     backgroundColor: '#0a0c10', show: false, title: 'MLVLG // Просмотр логов',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
-      contextIsolation: true, nodeIntegration: false, sandbox: false
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
     }
   });
 
@@ -18,38 +23,74 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => mainWindow.show());
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url); return { action: 'deny' };
+    shell.openExternal(url);
+    return { action: 'deny' };
   });
 }
 
 function buildMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
-    { label: 'Файл', submenu: [{ label: 'Открыть…', accelerator: 'CmdOrCtrl+O', click: () => mainWindow.webContents.send('trigger-open') }, { role: 'quit' }] },
-    { label: 'Вид', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'togglefullscreen' }] }
+    {
+      label: 'Файл',
+      submenu: [
+        {
+          label: 'Открыть…',
+          accelerator: 'CmdOrCtrl+O',
+          click: () => mainWindow?.webContents.send(CH.TRIGGER_OPEN)
+        },
+        { type: 'separator' },
+        { role: 'quit', label: 'Выход' }
+      ]
+    },
+    {
+      label: 'Вид',
+      submenu: [
+        { role: 'reload', label: 'Перезагрузить' },
+        { role: 'toggleDevTools', label: 'Инструменты разработчика' },
+        { type: 'separator' },
+        { role: 'togglefullscreen', label: 'Полный экран' }
+      ]
+    }
   ]));
 }
 
-ipcMain.handle('pick-file', async () => {
-  const res = await dialog.showOpenDialog(mainWindow, { 
-    properties: ['openFile'], 
-    filters: [{ name: 'Логи', extensions: ['mlg', 'csv', 'json'] }] 
+ipcMain.handle(CH.PICK_FILE, async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    filters: [
+      { name: 'Логи', extensions: ['mlg', 'csv', 'json'] },
+      { name: 'Все файлы', extensions: ['*'] }
+    ]
   });
   return res.canceled ? null : res.filePaths[0];
 });
 
-ipcMain.handle('read-file', async (evt, filePath) => {
+ipcMain.handle(CH.READ_FILE, async (_evt, filePath) => {
   try {
-    const data = fs.readFileSync(filePath);
-    // Возвращаем Uint8Array, который без проблем превращается в File в рендерере
-    return { 
-      name: path.basename(filePath), 
-      buffer: new Uint8Array(data) 
-    };
+    if (typeof filePath !== 'string' || !filePath) {
+      return { error: 'Некорректный путь к файлу' };
+    }
+    const stat = await fs.promises.stat(filePath);
+    if (!stat.isFile()) return { error: 'Это не файл' };
+    if (stat.size > MAX_FILE_SIZE) {
+      return {
+        error: `Файл слишком большой: ${(stat.size / 1048576).toFixed(0)} МБ ` +
+               `(лимит ${MAX_FILE_SIZE / 1048576} МБ)`
+      };
+    }
+    const data = await fs.promises.readFile(filePath);
+    return { name: path.basename(filePath), buffer: new Uint8Array(data) };
   } catch (e) {
-    console.error(e);
-    return null;
+    console.error('[read-file]', e);
+    return { error: e.message };
   }
 });
 
-app.whenReady().then(() => { buildMenu(); createWindow(); });
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+app.whenReady().then(() => {
+  buildMenu();
+  createWindow();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
