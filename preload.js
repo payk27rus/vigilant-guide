@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   pickFile: () => ipcRenderer.invoke(CH.PICK_FILE),
   readFile: (filePath) => ipcRenderer.invoke(CH.READ_FILE, filePath),
+  savePng: (bytes, defaultName) => ipcRenderer.invoke(CH.SAVE_PNG, { bytes, defaultName }),
 
   // Меню «Файл → Открыть…»: main → renderer, без payload
   onTriggerOpen: (cb) => {
