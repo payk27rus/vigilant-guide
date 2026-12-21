@@ -3,14 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MLVLG // Просмотр логов</title>
+<title>LogEX // Просмотр логов</title>
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 
 <header>
   <div class="title-row">
-    <h1>MLVLG <span>//</span> ПРОСМОТР ЛОГОВ</h1>
+    <h1>LogEX <span>//</span> ПРОСМОТР ЛОГОВ</h1>
     <div style="display:flex;gap:24px;align-items:center;">
       <div class="max-stat" id="maxHP"><span class="max-label">ПИК HP</span><span class="max-val" style="color:#ff6b6b;">—</span></div>
       <div class="max-stat" id="maxAir"><span class="max-label">ПИК ВОЗДУХА</span><span class="max-val" style="color:#4ec9ff;">—</span></div>
@@ -20,19 +20,17 @@
   <div class="scrub-row">
     <button class="play-btn" id="loadBtn" title="Загрузить лог">📁</button>
     <input type="file" id="fileInput" accept=".mlg,.csv,.json" style="display:none;">
-    
     <button class="play-btn" id="loadMsqBtn" title="Загрузить проект MS3 (.msq)">📦 MSQ</button>
     <input type="file" id="msqInput" accept=".msq" style="display:none;">
-
     <button class="play-btn" id="prevBtn" title="Шаг назад">⏮</button>
     <button class="play-btn" id="playBtn" title="Пауза/Воспроизведение">▶</button>
     <button class="play-btn" id="nextBtn" title="Шаг вперёд">⏭</button>
     <button class="play-btn" id="loopBtn" title="Цикл">🔁</button>
-    
     <div class="time-readout"><span id="curTime">0.0000s</span> <span class="total">/ <span id="totalTime">0.0000s</span></span></div>
-    
+    <button class="play-btn ab-btn" id="setABtn" title="Курсор A (клавиша A)">A</button>
+    <button class="play-btn ab-btn" id="setBBtn" title="Курсор B (клавиша B)">B</button>
+    <button class="play-btn ab-btn" id="clearABBtn" title="Сбросить A/B (клавиша C)">✕</button>
     <input type="range" id="scrubber" min="0" max="0" step="any" value="0">
-    
     <select class="speed-select" id="speedSelect">
       <option value="0.0001">0.0001×</option>
       <option value="0.001">0.001×</option>
@@ -44,7 +42,6 @@
       <option value="12.5">12.5×</option>
       <option value="30">30×</option>
     </select>
-    
     <div class="speed-select" id="zoomIndicator" style="cursor:default;min-width:64px;text-align:center;">1.0×</div>
     <button class="play-btn" id="exportBtn" title="Сохранить PNG">📷</button>
     <button class="play-btn" id="aiBtn" title="ИИ Анализ" style="color:#4ec9ff; border-color:#4ec9ff;">✨ AI</button>
@@ -56,9 +53,7 @@
 <div class="em-modal" id="engineModal">
   <div class="em-hdr">
     <div class="em-title"><span class="dot"></span>Настройки</div>
-    <div class="em-btns">
-      <button class="em-icon-btn" id="emCloseBtn" title="Закрыть">✕</button>
-    </div>
+    <div class="em-btns"><button class="em-icon-btn" id="emCloseBtn" title="Закрыть">✕</button></div>
   </div>
   <div class="em-body" id="emBody"></div>
   <div class="em-footer">
@@ -68,17 +63,12 @@
 </div>
 
 <div class="ai-modal" id="aiModal">
-  <div class="ai-hdr">
-    <span>✨ ИИ-Анализ</span>
-    <button class="em-icon-btn" id="aiCloseBtn">✕</button>
-  </div>
+  <div class="ai-hdr"><span>✨ ИИ-Анализ</span><button class="em-icon-btn" id="aiCloseBtn">✕</button></div>
   <div class="ai-body">
     <div style="font-size:12px;color:var(--text-dim);">Скопируйте этот промпт в ChatGPT / DeepSeek:</div>
     <textarea id="aiPrompt" readonly></textarea>
   </div>
-  <div class="ai-footer">
-    <button class="ai-btn" id="aiCopyBtn">Скопировать промпт</button>
-  </div>
+  <div class="ai-footer"><button class="ai-btn" id="aiCopyBtn">Скопировать промпт</button></div>
 </div>
 
 <div class="layout">
@@ -86,18 +76,20 @@
     <div class="params-search"><input type="text" id="searchBox" placeholder="поиск параметров…"></div>
     <div class="params-list" id="paramsList"></div>
   </div>
-<div class="view-switch" id="viewSwitch">
-        <button class="view-btn active" data-mode="gauges" title="Аналоговые приборы">Приборы</button>
-        <button class="view-btn" data-mode="lanes" title="Отдельные горизонтальные полосы">Полосы</button>
-      </div>
-    <div class="graph-wrap">
+
+  <div class="graph-wrap">
     <div class="graph-canvas-holder" id="canvasHolder">
       <canvas id="chart"></canvas>
+      <div class="view-switch" id="viewSwitch">
+        <button class="view-btn active" data-mode="gauges" title="Аналоговые приборы">Приборы</button>
+        <button class="view-btn" data-mode="lanes" title="Горизонтальные полосы">Полосы</button>
+      </div>
       <div class="zoom-controls">
         <button class="zoom-btn" id="zoomInBtn">+</button>
         <button class="zoom-btn" id="zoomOutBtn">−</button>
         <button class="zoom-btn reset" id="zoomResetBtn">1×</button>
       </div>
+      <div class="delta-panel" id="deltaPanel"></div>
       <div class="tooltip" id="tooltip"></div>
       <div class="empty-state" id="emptyState">
         <div id="emptyStateContent">
@@ -107,7 +99,6 @@
         </div>
       </div>
     </div>
-    <!-- НОВЫЙ ПОЛЗУНОК ПРОКРУТКИ (PAN) -->
     <div class="pan-slider-wrap" id="panSliderWrap">
       <input type="range" id="panSlider" min="0" max="100" value="0" step="0.1">
     </div>
@@ -118,16 +109,14 @@
       <button class="ro-tab active" data-tab="values">Значения</button>
       <button class="ro-tab" data-tab="table">Таблица (Лог)</button>
       <button class="ro-tab" data-tab="ms3">Таблица (Прошивка)</button>
+      <button class="ro-tab" data-tab="events">События</button>
     </div>
 
-    <div class="ro-pane active" data-pane="values">
-      <div id="readoutsList"></div>
-    </div>
+    <div class="ro-pane active" data-pane="values"><div id="readoutsList"></div></div>
 
     <div class="ro-pane" data-pane="table">
       <div class="tp-section">
         <div class="tp-config" id="tpConfig"></div>
-        
         <div class="table-layout">
           <div class="y-axis" id="logYAxis"></div>
           <div class="grid-area">
@@ -150,7 +139,6 @@
             </select>
           </label>
         </div>
-        
         <div class="table-layout">
           <div class="y-axis" id="ms3YAxis"></div>
           <div class="grid-area">
@@ -160,6 +148,10 @@
         </div>
         <div class="tp-readout" id="ms3Readout">Файл прошивки не загружен</div>
       </div>
+    </div>
+
+    <div class="ro-pane" data-pane="events">
+      <div id="eventsList"></div>
     </div>
   </div>
 </div>
@@ -171,8 +163,7 @@
     const el = document.getElementById('fatalError');
     if (!el) return;
     el.style.display = 'block';
-    el.textContent = 'Ошибка запуска приложения:\n' + msg +
-      '\n\nОткройте DevTools (Ctrl+Shift+I) → Console для подробностей.';
+    el.textContent = 'Ошибка запуска приложения:\n' + msg + '\n\nОткройте DevTools (Ctrl+Shift+I) → Console для подробностей.';
   };
   window.addEventListener('error', (e) => {
     if (e.message) window.__showFatal(e.message + '\n' + (e.filename || '') + ':' + (e.lineno || ''));
@@ -181,9 +172,7 @@
     window.__showFatal('Unhandled rejection: ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason));
   });
   setTimeout(() => {
-    if (!window.__appReady) {
-      window.__showFatal('app.js не загрузился за 3 секунды. Вероятно, отсутствует один из .mjs-модулей или ошибка импорта.');
-    }
+    if (!window.__appReady) window.__showFatal('app.js не загрузился за 3 секунды.');
   }, 3000);
 </script>
 <script type="module" src="app.js"></script>
