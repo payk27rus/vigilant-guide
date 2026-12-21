@@ -56,7 +56,7 @@ function recomputeTableAgg() {
 
   for (let i = 0; i < N; i++) {
     const xv = xS.values[i], yv = yS.values[i], zv = zS.values[i];
-    if (xv === null || yv === null || zv === null) continue;
+    if (!Number.isFinite(xv) || !Number.isFinite(yv) || !Number.isFinite(zv)) continue;
     const xc = Math.min(tableBinsX - 1, Math.max(0, Math.floor(((xv - xS.min) / xSpan) * tableBinsX)));
     const yc = Math.min(tableBinsY - 1, Math.max(0, Math.floor(((yv - yS.min) / ySpan) * tableBinsY)));
     if (isNaN(xc) || isNaN(yc)) continue;
