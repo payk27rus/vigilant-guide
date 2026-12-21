@@ -499,3 +499,4 @@ window.addEventListener('resize', () => requestAnimationFrame(drawChart));
 if (window.electronAPI && window.electronAPI.isElectron) {
   window.electronAPI.onTriggerOpen(openLogDialog);
 }
+window.__appReady = true;
