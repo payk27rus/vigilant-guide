@@ -53,11 +53,12 @@ export function renderLanes(ctx, opts) {
 
   const cursorPx = xForIndex(currentFloatIndex, N, w, pad, panOffset, zoomFactor);
 
-  const laneGeom = [];
-
   visible.forEach((s, idx) => {
     const y0 = pad.top + idx * (laneH + actualGap);
     const x0 = pad.left;
+
+    // Текущее значение канала (один раз на полосу)
+    const curVal = interpolateValue(s.values, currentFloatIndex, N);
 
     // Фон полосы
     ctx.fillStyle = 'rgba(14, 18, 24, 0.88)';
@@ -77,9 +78,7 @@ export function renderLanes(ctx, opts) {
     const innerH = Math.max(6, laneH - 6);
     const yForVal = v => innerTop + innerH * (1 - (v - vMin) / vSpan);
 
-    laneGeom.push({ s, y0, yForVal, innerTop, innerH });
-
-    // Линия серии (с обрезкой по полосе, чтобы зум не вылезал за края)
+    // Линия серии с обрезкой по полосе
     ctx.save();
     ctx.beginPath();
     ctx.rect(x0 + 1, y0 + 1, usableW - 2, laneH - 2);
@@ -101,7 +100,6 @@ export function renderLanes(ctx, opts) {
     ctx.stroke();
 
     // Текущая точка на полосе
-    const curVal = interpolateValue(s.values, currentFloatIndex, N);
     if (curVal !== null) {
       const py = yForVal(curVal);
       ctx.beginPath();
@@ -116,10 +114,9 @@ export function renderLanes(ctx, opts) {
     }
     ctx.restore();
 
-    // Подпись канала (поверх линии, с полупрозрачной плашкой)
+    // Подпись канала (с полупрозрачной плашкой)
     const showPill = laneH >= 26;
     const digits = decideDigits(s);
-    const curVal = interpolateValue(s.values, currentFloatIndex, N);
     const valueText = curVal !== null ? `${fmt(curVal, digits)}${s.unit ? ' ' + s.unit : ''}` : '—';
     const labelText = `${s.name}: ${valueText}`;
 
@@ -147,7 +144,6 @@ export function renderLanes(ctx, opts) {
     ctx.fillStyle = '#d8e1ea';
     ctx.fillText(labelText, pillX + 14, pillY + pillH / 2, usableW - 20);
 
-    // Мини-подпись max справа, если полоса достаточно высокая
     if (laneH >= 40) {
       ctx.textAlign = 'right';
       ctx.fillStyle = 'rgba(139,148,158,0.65)';
