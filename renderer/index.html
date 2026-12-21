@@ -165,6 +165,27 @@
 </div>
 
 <div id="toast"></div>
+<div id="fatalError" style="display:none; position:fixed; inset:0; background:#0a0c10; color:#ff6b6b; padding:24px; font-family:monospace; font-size:13px; z-index:9999; white-space:pre-wrap; overflow:auto;"></div>
+<script>
+  window.__showFatal = function(msg) {
+    const el = document.getElementById('fatalError');
+    if (!el) return;
+    el.style.display = 'block';
+    el.textContent = 'Ошибка запуска приложения:\n' + msg +
+      '\n\nОткройте DevTools (Ctrl+Shift+I) → Console для подробностей.';
+  };
+  window.addEventListener('error', (e) => {
+    if (e.message) window.__showFatal(e.message + '\n' + (e.filename || '') + ':' + (e.lineno || ''));
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    window.__showFatal('Unhandled rejection: ' + (e.reason && e.reason.stack ? e.reason.stack : e.reason));
+  });
+  setTimeout(() => {
+    if (!window.__appReady) {
+      window.__showFatal('app.js не загрузился за 3 секунды. Вероятно, отсутствует один из .mjs-модулей или ошибка импорта.');
+    }
+  }, 3000);
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>
