@@ -1,7 +1,14 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const CH = require('./shared/ipc-channels');
+
+const CH = {
+  PICK_FILE: 'pick-file',
+  READ_FILE: 'read-file',
+  SAVE_PNG: 'save-png',
+  TRIGGER_OPEN: 'trigger-open',
+  OPEN_FILE: 'open-file'
+};
 
 const MAX_FILE_SIZE = 512 * 1024 * 1024; // 512 МБ — защита от OOM
 
