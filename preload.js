@@ -1,17 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-let CH;
-try {
-  CH = require('./shared/ipc-channels');
-} catch {
-  CH = {
-    PICK_FILE: 'pick-file',
-    READ_FILE: 'read-file',
-    SAVE_PNG: 'save-png',
-    TRIGGER_OPEN: 'trigger-open',
-    OPEN_FILE: 'open-file'
-  };
-}
+const CH = {
+  PICK_FILE: 'pick-file',
+  READ_FILE: 'read-file',
+  SAVE_PNG: 'save-png',
+  TRIGGER_OPEN: 'trigger-open',
+  OPEN_FILE: 'open-file'
+};
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
