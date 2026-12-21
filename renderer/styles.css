@@ -130,6 +130,120 @@ canvas#chart{position:absolute;inset:0;display:block;width:100%;height:100%;}
 .readout-card .rc-val{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;}
 .readout-card .rc-unit{font-size:10px;color:var(--text-dimmer);margin-left:4px;}
 
+/* ===== СКРОЛЛБАРЫ (прозрачные, в теме) ===== */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(139, 148, 158, 0.32) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(139, 148, 158, 0.28);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 176, 32, 0.55);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: rgba(255, 176, 32, 0.8);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ===== ПАНЕЛЬ ПАРАМЕТРОВ ===== */
+.params {
+  width: 180px;
+  flex: 0 0 180px;
+  min-width: 168px;
+  max-width: 200px;
+  box-sizing: border-box;
+}
+
+.params-search {
+  padding: 8px 8px 6px;
+}
+
+.params-search input {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 12px;
+  padding: 6px 8px;
+}
+
+.params-list {
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 4px 8px 6px;
+  scrollbar-gutter: stable;
+}
+
+/* Строка параметра — компактнее, но имя не обрезается */
+.param-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  margin: 1px 0;
+  border-radius: 5px;
+  font-size: 12px;
+  line-height: 1.25;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.param-row .swatch {
+  flex: 0 0 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1.5px solid transparent;
+  box-sizing: border-box;
+}
+
+.param-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Единицы измерения сжимаются/скрываются первыми, чтобы имя влезло */
+.param-unit {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 42px;
+  font-size: 10px;
+  opacity: 0.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.param-unit:empty {
+  display: none;
+}
+
 /* Таблицы */
 .tp-section{padding:10px 12px;display:flex;flex-direction:column;gap:8px;overflow-x:hidden; overflow-y:auto;}
 .tp-config{display:grid;grid-template-columns:1fr 1fr;gap:6px 8px;}
