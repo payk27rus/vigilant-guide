@@ -5,6 +5,7 @@ module.exports = {
   // renderer → main (invoke/handle)
   PICK_FILE: 'pick-file',
   READ_FILE: 'read-file',
+  SAVE_PNG: 'save-png',
 
   // main → renderer (send/on)
   TRIGGER_OPEN: 'trigger-open', // сигнал из меню «Файл → Открыть…»
