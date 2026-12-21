@@ -1,6 +1,6 @@
 // CSV / TSV / semicolon-delimited log parser.
 // Поддерживает кавычки с экранированием ("a, b" и "" внутри).
-
+import { toFloat32, toFloat64 } from './typed.mjs';
 export function parseCSV(text) {
   const lines = text.split(/\r?\n/).filter(l => l.trim());
   if (lines.length < 2) throw new Error('CSV: файл пуст или содержит только заголовок');
@@ -33,7 +33,8 @@ export function parseCSV(text) {
       data.series[col].values.push(isNaN(v) ? null : v);
     });
   }
-
+data.time = toFloat64(data.time);
+  data.series.forEach(s => { s.values = toFloat32(s.values); });
   return data;
 }
 
