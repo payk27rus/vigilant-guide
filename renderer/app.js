@@ -9,10 +9,11 @@ import {
 import { renderChart } from './charts/chart.mjs';
 import { loadConfig, saveConfig } from './core/config.mjs';
 import { mountParams } from './ui/params.mjs';
-import { mountPeaks } from './ui/peaks.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
 import { mountMs3 } from './ui/ms3.mjs';
+import { mountPeaks } from './ui/peaks.mjs';
+import { mountExport } from './ui/export.mjs';
 
 const PAD = DEFAULT_PAD;
 const $ = id => document.getElementById(id);
@@ -33,21 +34,18 @@ setState({
   injectorSize: initialCfg.injectorSize,
   fuelPressure: initialCfg.fuelPressure,
 });
-setState({
-      fileName: file.name,
-      DATA: data,
-      N: data.time.length,
-      seriesByKey,
-      active,
-      currentFloatIndex: 0,
-    });
 
-mountParams();
-mountExport({ showToast });
-mountPeaks();
-mountReadouts();
-mountTable();
-mountMs3();
+function safeMount(name, fn) {
+  try { fn(); }
+  catch (e) { console.error(`[mount ${name}]`, e); }
+}
+
+safeMount('params', mountParams);
+safeMount('readouts', mountReadouts);
+safeMount('table', mountTable);
+safeMount('ms3', mountMs3);
+safeMount('peaks', mountPeaks);
+safeMount('export', () => mountExport({ showToast }));
 
 /* ===== ПОДПИСКА НА СОСТОЯНИЕ ===== */
 
@@ -193,6 +191,7 @@ async function handleFileLoad(file) {
     emptyState.style.display = 'none';
 
     setState({
+      fileName: file.name,
       DATA: data,
       N: data.time.length,
       seriesByKey,
