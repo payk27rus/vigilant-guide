@@ -10,7 +10,7 @@ let mainWindow = null;
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1600, height: 900, minWidth: 1000, minHeight: 600,
-    backgroundColor: '#0a0c10', show: false, title: 'MLVLG // Просмотр логов',
+    backgroundColor: '#0a0c10', show: false, title: 'LogEX // Просмотр логов',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -82,6 +82,33 @@ ipcMain.handle(CH.READ_FILE, async (_evt, filePath) => {
     return { name: path.basename(filePath), buffer: new Uint8Array(data) };
   } catch (e) {
     console.error('[read-file]', e);
+    return { error: e.message };
+  }
+});
+
+ipcMain.handle(CH.SAVE_PNG, async (_evt, payload) => {
+  try {
+    const { bytes, defaultName } = payload || {};
+    if (!bytes || bytes.length === 0) {
+      return { error: 'Пустые данные изображения' };
+    }
+    const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Сохранить график как PNG',
+      defaultPath: defaultName || 'chart.png',
+      filters: [{ name: 'PNG изображение', extensions: ['png'] }]
+    });
+
+    if (res.canceled || !res.filePath) return { canceled: true };
+
+    let filePath = res.filePath;
+    if (!filePath.toLowerCase().endsWith('.png')) filePath += '.png';
+
+    await fs.promises.writeFile(filePath, buf);
+    return { path: filePath };
+  } catch (e) {
+    console.error('[save-png]', e);
     return { error: e.message };
   }
 });
