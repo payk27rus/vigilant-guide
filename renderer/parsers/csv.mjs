@@ -1,0 +1,61 @@
+// CSV / TSV / semicolon-delimited log parser.
+// Поддерживает кавычки с экранированием ("a, b" и "" внутри).
+
+export function parseCSV(text) {
+  const lines = text.split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) throw new Error('CSV: файл пуст или содержит только заголовок');
+
+  const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') ? ';' : ',');
+  const header = splitCsvLine(lines[0], delim);
+
+  const timeIdx = header.findIndex(h => /time/i.test(h));
+  if (timeIdx === -1) throw new Error('CSV: нет колонки Time');
+
+  const data = { time: [], series: [] };
+
+  const meta = header.map((h, idx) => {
+    if (idx === timeIdx) return null;
+    const m = h.match(/^(.+?)\s*\(([^)]*)\)\s*$/);
+    return { idx, name: m ? m[1].trim() : h, unit: m ? m[2].trim() : '' };
+  }).filter(Boolean);
+
+  meta.forEach((m, i) => {
+    data.series[i] = { key: 'p' + i, name: m.name, unit: m.unit, values: [] };
+  });
+
+  for (let i = 1; i < lines.length; i++) {
+    const cells = splitCsvLine(lines[i], delim);
+    const t = parseFloat(cells[timeIdx]);
+    if (isNaN(t)) continue;
+    data.time.push(t);
+    meta.forEach((m, col) => {
+      const v = parseFloat(cells[m.idx]);
+      data.series[col].values.push(isNaN(v) ? null : v);
+    });
+  }
+
+  return data;
+}
+
+// Парсит одну CSV-строку с учётом кавычек.
+// Поддерживает "" как экранированную кавычку внутри поля.
+// Ограничение: многострочные ячейки не поддерживаются (для логов не нужно).
+function splitCsvLine(line, delim) {
+  const out = [];
+  let cur = '';
+  let inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQ) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') inQ = false;
+      else cur += ch;
+    } else {
+      if (ch === '"') inQ = true;
+      else if (ch === delim) { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+  }
+  out.push(cur);
+  return out.map(s => s.trim());
+}
