@@ -9,6 +9,7 @@ import {
 import { renderChart } from './charts/chart.mjs';
 import { loadConfig, saveConfig } from './core/config.mjs';
 import { mountParams } from './ui/params.mjs';
+import { mountPeaks } from './ui/peaks.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
 import { mountMs3 } from './ui/ms3.mjs';
@@ -34,6 +35,7 @@ setState({
 });
 
 mountParams();
+mountPeaks();
 mountReadouts();
 mountTable();
 mountMs3();
