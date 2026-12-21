@@ -1,5 +1,4 @@
-// MLVLG log format parser.
-// Возвращает { time: number[], series: [{ key, name, unit, values }], warnings: string[] }.
+import { toFloat32, toFloat64 } from './typed.mjs';
 
 const SIZE = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 8, 7: 4, 10: 1, 11: 2, 12: 4 };
 
@@ -115,13 +114,10 @@ export function parseMLG(buffer) {
 
   const timeIdx = fields.findIndex(f => f.name.toLowerCase() === 'time');
   const time = timeIdx >= 0 ? cols[timeIdx] : (cols.length > 0 ? cols[0].map((_, i) => i) : []);
-   fields.forEach((f, i) => {
-    if (i === timeIdx) return;
-    series.push({ key: 'p' + i, name: f.name, unit: f.units, category: 'MLG', values: cols[i] });
-  });
 
   const timeArr = toFloat64(time);
   const series = [];
+
   fields.forEach((f, i) => {
     if (i === timeIdx) return;
     series.push({
@@ -132,5 +128,6 @@ export function parseMLG(buffer) {
       values: toFloat32(cols[i]),
     });
   });
+
   return { time: timeArr, series, warnings };
 }
