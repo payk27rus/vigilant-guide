@@ -93,6 +93,17 @@ ipcMain.handle(CH.READ_FILE, async (_evt, filePath) => {
   }
 });
 
+ipcMain.handle(CH.READ_WORKER_SOURCE, async () => {
+  try {
+    return await fs.promises.readFile(
+      path.join(__dirname, 'renderer', 'parsers', 'worker.bundle.mjs'),
+      'utf8'
+    );
+  } catch (e) {
+    console.error('[worker-source]', e);
+    return '';
+  }
+});
 ipcMain.handle(CH.SAVE_PNG, async (_evt, payload) => {
   try {
     const { bytes, defaultName } = payload || {};
