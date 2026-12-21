@@ -11,8 +11,10 @@
   },
   "scripts": {
   "start": "electron .",
-  "test": "node --test tests/",
-  "build": "electron-builder --win portable nsis"
+  "prestart": "node scripts/build-worker.mjs",
+  "build": "electron-builder --win portable nsis",
+  "prebuild": "node scripts/build-worker.mjs",
+  "test": "node --test tests/"
 },
   "devDependencies": {
     "electron": "^28.3.0",
