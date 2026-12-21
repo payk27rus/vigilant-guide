@@ -72,18 +72,15 @@ function updatePanSlider(w) {
   const usableW = w - PAD.left - PAD.right;
   const zoomedW = usableW * zoomFactor;
   const maxPan = zoomedW - usableW;
-  
-  // panOffset меняется от 0 до -maxPan
-  // Нам нужно конвертировать это в 0..100 для ползунка
   const percent = maxPan > 0 ? (-panOffset / maxPan) * 100 : 0;
   panSlider.value = percent;
 }
 
-function clampPan(w) { 
+function clampPan(w) {
   const usableW = w - PAD.left - PAD.right;
   const zoomedW = usableW * zoomFactor;
   if (zoomedW <= usableW) {
-    panOffset = (usableW - zoomedW) / 2; 
+    panOffset = (usableW - zoomedW) / 2;
   } else {
     panOffset = Math.max(-(zoomedW - usableW), Math.min(0, panOffset));
   }
@@ -95,11 +92,11 @@ function drawChart() {
   const w = rect.width, h = rect.height;
   if (w === 0 || h === 0) return;
   const dpr = window.devicePixelRatio || 1;
-  
+
   if (canvas.width !== Math.round(w*dpr) || canvas.height !== Math.round(h*dpr)) {
-    canvas.width = Math.round(w * dpr); 
+    canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    canvas.style.width = w+'px'; 
+    canvas.style.width = w+'px';
     canvas.style.height = h+'px';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
@@ -108,8 +105,8 @@ function drawChart() {
 
   [...active].forEach(key => {
     const s = seriesByKey[key]; if(!s) return;
-    ctx.beginPath(); 
-    ctx.strokeStyle = s.color; 
+    ctx.beginPath();
+    ctx.strokeStyle = s.color;
     ctx.lineWidth = 1.5;
     let started = false;
     for (let i = 0; i < N; i += Math.max(1, Math.floor(N / (w * 2)))) {
@@ -122,12 +119,12 @@ function drawChart() {
   });
 
   const px = xForIndex(currentFloatIndex, w);
-  ctx.strokeStyle = 'rgba(255,176,32,0.8)'; 
-  ctx.lineWidth = 1.2; 
+  ctx.strokeStyle = 'rgba(255,176,32,0.8)';
+  ctx.lineWidth = 1.2;
   ctx.setLineDash([3,3]);
-  ctx.beginPath(); 
-  ctx.moveTo(px, PAD.top); 
-  ctx.lineTo(px, h - PAD.bottom); 
+  ctx.beginPath();
+  ctx.moveTo(px, PAD.top);
+  ctx.lineTo(px, h - PAD.bottom);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -138,7 +135,7 @@ function drawChart() {
       const y = yForVal(val, s, h);
       ctx.beginPath();
       ctx.fillStyle = s.color;
-      ctx.arc(px, y, 4, 0, Math.PI * 2); 
+      ctx.arc(px, y, 4, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.arc(px, y, 4, 0, Math.PI * 2); ctx.stroke();
     }
@@ -166,7 +163,7 @@ function renderParamsList(filter) {
     row.innerHTML = `<span class="swatch" style="background:${active.has(s.key)?s.color:'transparent'}; border-color:${active.has(s.key)?'transparent':s.color}"></span><span class="param-name">${s.name}</span><span class="param-unit">${s.unit || ''}</span>`;
     row.onclick = () => {
       active.has(s.key) ? active.delete(s.key) : active.add(s.key);
-      renderParamsList(searchBox.value); 
+      renderParamsList(searchBox.value);
       renderReadouts();
       requestAnimationFrame(drawChart);
     };
@@ -278,13 +275,13 @@ async function handleFileLoad(file) {
 
     DATA = data; N = DATA.time.length;
     if (N === 0) throw new Error('Файл не содержит данных');
-    
+
     seriesByKey = {};
     DATA.series.forEach((s, i) => {
       s.color = `hsl(${(i * 137.508) % 360}, 78%, 62%)`;
       let mn = Infinity, mx = -Infinity;
       for (let v of s.values) { if (v === null) continue; if (v < mn) mn = v; if (v > mx) mx = v; }
-      s.min = mn !== Infinity ? mn : 0; 
+      s.min = mn !== Infinity ? mn : 0;
       s.max = mx !== -Infinity ? mx : 1;
       seriesByKey[s.key] = s;
     });
@@ -298,7 +295,7 @@ async function handleFileLoad(file) {
     totalTimeEl.textContent = (N > 0 ? DATA.time[N-1].toFixed(3) : '0.000') + 's';
     scrubber.max = Math.max(0, N - 1);
     emptyState.style.display = 'none';
-    
+
     renderParamsList('');
     renderReadouts();
     renderTableConfig();
@@ -316,7 +313,7 @@ function renderTableConfig() {
   const el = $('tpConfig'); if (!el || DATA.series.length === 0) return;
   const names = DATA.series.map(s => s.name).filter(Boolean);
   const mkOpts = (sel) => names.map(n => `<option value="${n}"${n === sel ? ' selected' : ''}>${n}</option>`).join('');
-  
+
   if (!names.includes(tableCellChannelName)) tableCellChannelName = names.includes('AFR') ? 'AFR' : (names[1] || names[0]);
 
   el.innerHTML = `
@@ -337,7 +334,7 @@ function recomputeTableAgg() {
 
   const xSpan = xS.max - xS.min || 1, ySpan = yS.max - yS.min || 1;
   const cells = Array.from({length: tableBinsY}, () => Array.from({length: tableBinsX}, () => ({ sum: 0, count: 0 })));
-  
+
   for (let i = 0; i < N; i++) {
     const xv = xS.values[i], yv = yS.values[i], zv = zS.values[i];
     if (xv === null || yv === null || zv === null) continue;
@@ -361,7 +358,7 @@ function renderTableGrid() {
       const d = tableAgg.cells[r][c];
       const cell = document.createElement('div');
       cell.className = 'tp-cell'; cell.dataset.x = c; cell.dataset.y = r;
-      
+
       const xVal = tableAgg.xS.min + (tableAgg.xSpan / tableBinsX) * (c + 0.5);
       const yVal = tableAgg.yS.min + (tableAgg.ySpan / tableBinsY) * (r + 0.5);
 
@@ -369,7 +366,6 @@ function renderTableGrid() {
         const val = d.sum / d.count;
         cell.style.background = `hsl(${240 - ((val - tableAgg.zS.min) / zSpan) * 240}, 60%, 40%)`;
         cell.textContent = val.toFixed(1);
-        // Добавляем подсказку при наведении
         cell.title = `X (${tableXAxis}): ${xVal.toFixed(1)}\nY (${tableYAxis}): ${yVal.toFixed(1)}\nZ (${tableCellChannelName}): ${val.toFixed(2)}`;
       } else {
         cell.style.background = '#0e1218';
@@ -391,13 +387,13 @@ function renderTableGrid() {
   }
   if (yAxisEl) {
     let html = '';
-    for(let r=tableBinsY; r>=0; r-=2) { 
+    for(let r=tableBinsY; r>=0; r-=2) {
       let val = tableAgg.yS.min + (tableAgg.ySpan / tableBinsY) * r;
       html += `<span>${val.toFixed(0)}</span>`;
     }
     yAxisEl.innerHTML = html;
   }
-  
+
   updateActiveCell();
 }
 
@@ -432,7 +428,7 @@ $('msqInput').onchange = async (e) => {
     const ve = extractMSQTable(text, 'veTable1Tbl') || extractMSQTable(text, 'veTable1');
     const afr = extractMSQTable(text, 'afrTable1Tbl') || extractMSQTable(text, 'afrTable1');
     const adv = extractMSQTable(text, 'advanceTable1Tbl') || extractMSQTable(text, 'advanceTable1');
-    
+
     const rpmBins = extractMSQTable(text, 'veTable1RpmBins') || extractMSQTable(text, 'rpmBins') || [500,800,1100,1400,1700,2000,2300,2600,3000,3500,4000,4500,5000,5500,6000,7000];
     const mapBins = extractMSQTable(text, 'veTable1MapBins') || extractMSQTable(text, 'mapBins') || [20,30,40,50,60,70,80,90,100,110,120,140,160,180,200,250];
 
@@ -463,7 +459,7 @@ function renderMs3Table() {
       else if (ms3TableType === 'afr') cell.style.background = `hsl(${240 - (val/20)*240}, 60%, 40%)`;
       else cell.style.background = `hsl(${240 - (val/50)*240}, 60%, 40%)`;
       cell.textContent = val.toFixed(1);
-      
+
       const xVal = MS3_DATA.rpmBins[c];
       const yVal = MS3_DATA.mapBins[r];
       cell.title = `Обороты (RPM): ${xVal}\nНаддув (MAP): ${yVal} кПа\nЗначение: ${val.toFixed(2)}`;
@@ -498,10 +494,10 @@ function updateMs3Cell() {
   const rpmS = DATA.series.find(s => s.name === 'RPM');
   const mapS = DATA.series.find(s => s.name === 'MAP');
   if (!rpmS || !mapS) return;
-  
+
   const rpm = getInterpolatedValue(rpmS, currentFloatIndex) || 0;
   const map = getInterpolatedValue(mapS, currentFloatIndex) || 0;
-  
+
   let c = 0, r = 0;
   if (MS3_DATA.rpmBins) {
     let minDiff = Infinity;
@@ -509,7 +505,7 @@ function updateMs3Cell() {
   } else {
     c = Math.min(15, Math.max(0, Math.floor((rpm / 7000) * 16)));
   }
-  
+
   if (MS3_DATA.mapBins) {
     let minDiff = Infinity;
     MS3_DATA.mapBins.forEach((v, i) => { let d = Math.abs(v - map); if (d < minDiff) { minDiff = d; r = i; } });
@@ -532,9 +528,9 @@ $('aiBtn').onclick = () => {
   let maxRpm = 0, maxMap = 0;
   if (rpmS) maxRpm = Math.max(...rpmS.values.filter(v => v !== null && isFinite(v)));
   if (mapS) maxMap = Math.max(...mapS.values.filter(v => v !== null && isFinite(v)));
-  
+
   const prompt = `Ты — профессиональный инженер-калибровщик ЭБУ. Проанализируй данные лога и настройки двигателя. Найди потенциальные проблемы.
-  
+
 ### КОНФИГУРАЦИЯ ДВИГАТЕЛЯ:
 - Объём: ${ENGINE_CONFIG.displacement}L
 - Цилиндры: ${ENGINE_CONFIG.cylinders}
@@ -580,7 +576,7 @@ function playTick(ts) {
 }
 
 playBtn.onclick = () => {
-  if (playing) { stopPlaying(); } 
+  if (playing) { stopPlaying(); }
   else { if (currentFloatIndex >= N - 1) setFloatIndex(0); startPlaying(); }
 };
 $('prevBtn').onclick = () => { stopPlaying(); setFloatIndex(currentFloatIndex - 1); };
@@ -610,11 +606,11 @@ document.querySelectorAll('.ro-tab').forEach(tab => {
 async function openLogDialog() {
   if (window.electronAPI && window.electronAPI.isElectron) {
     try {
-      const path = await window.electronAPI.pickFile();
-      if (path) {
-        const f = await window.electronAPI.readFile(path);
-        if (f && f.buffer) handleFileLoad(new File([f.buffer], f.name));
-      }
+      const filePath = await window.electronAPI.pickFile();
+      if (!filePath) return;
+      const f = await window.electronAPI.readFile(filePath);
+      if (f?.error) { alert('Ошибка чтения: ' + f.error); return; }
+      if (f && f.buffer) handleFileLoad(new File([f.buffer], f.name));
     } catch(e) { alert("Ошибка диалога: " + e.message); }
   } else $('fileInput').click();
 }
@@ -636,18 +632,18 @@ window.ondrop = (e) => {
 /* ===== ИСПРАВЛЕННЫЙ ЗУМ И ПАНОРАМИРОВАНИЕ ===== */
 holder.addEventListener('wheel', (e) => {
   if (N === 0) return;
-  e.preventDefault(); 
-  
+  e.preventDefault();
+
   const rect = holder.getBoundingClientRect();
   const mouseX = e.clientX - rect.left;
   const oldZoom = zoomFactor;
-  
+
   zoomFactor = Math.max(0.1, Math.min(50, zoomFactor * (e.deltaY > 0 ? 0.85 : 1.15)));
-  
+
   const usableW = rect.width - PAD.left - PAD.right;
   const norm = (mouseX - PAD.left - panOffset) / (usableW * oldZoom);
   panOffset = mouseX - PAD.left - norm * usableW * zoomFactor;
-  
+
   clampPan(rect.width);
   $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×';
   requestAnimationFrame(drawChart);
@@ -655,16 +651,16 @@ holder.addEventListener('wheel', (e) => {
 
 holder.ondblclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; requestAnimationFrame(drawChart); };
 
-$('zoomInBtn').onclick = () => { 
-  zoomFactor = Math.min(50, zoomFactor * 1.4); 
-  $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×'; 
-  requestAnimationFrame(drawChart); 
+$('zoomInBtn').onclick = () => {
+  zoomFactor = Math.min(50, zoomFactor * 1.4);
+  $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×';
+  requestAnimationFrame(drawChart);
 };
-$('zoomOutBtn').onclick = () => { 
-  zoomFactor = Math.max(0.1, zoomFactor / 1.4); 
+$('zoomOutBtn').onclick = () => {
+  zoomFactor = Math.max(0.1, zoomFactor / 1.4);
   if (zoomFactor <= 1) panOffset = 0;
-  $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×'; 
-  requestAnimationFrame(drawChart); 
+  $('zoomIndicator').textContent = zoomFactor.toFixed(1) + '×';
+  requestAnimationFrame(drawChart);
 };
 $('zoomResetBtn').onclick = () => { zoomFactor = 1; panOffset = 0; $('zoomIndicator').textContent = '1.0×'; requestAnimationFrame(drawChart); };
 
@@ -675,10 +671,7 @@ panSlider.oninput = () => {
   const usableW = rect.width - PAD.left - PAD.right;
   const zoomedW = usableW * zoomFactor;
   const maxPan = zoomedW - usableW;
-  
-  // panOffset должен быть от 0 до -maxPan
   panOffset = -(panSlider.value / 100) * maxPan;
-  
   requestAnimationFrame(drawChart);
 };
 
@@ -709,9 +702,14 @@ $('emSaveBtn').onclick = () => {
   injectorSize = parseFloat($('cfgInj').value) || 440;
   fuelPressure = parseFloat($('cfgPress').value) || 3.0;
   localStorage.setItem(CONFIG_KEY, JSON.stringify(ENGINE_CONFIG));
-  showToast('Настройки сохранены'); 
+  showToast('Настройки сохранены');
   $('emCloseBtn').click();
 };
 
 window.onresize = () => requestAnimationFrame(drawChart);
 renderParamsList('');
+
+/* ===== МЕНЮ «ФАЙЛ → ОТКРЫТЬ…» ===== */
+if (window.electronAPI?.isElectron) {
+  window.electronAPI.onTriggerOpen(openLogDialog);
+}
