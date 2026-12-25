@@ -4,9 +4,10 @@ const CH = {
   PICK_FILE: 'pick-file',
   READ_FILE: 'read-file',
   SAVE_PNG: 'save-png',
+  SAVE_CSV: 'save-csv',
   READ_WORKER_SOURCE: 'read-worker-source',
   TRIGGER_OPEN: 'trigger-open',
-  OPEN_FILE: 'open-file',
+  OPEN_FILE: 'open-file'
 };
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -17,6 +18,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   readFile: (filePath) => ipcRenderer.invoke(CH.READ_FILE, filePath),
   savePng: (bytes, defaultName) =>
     ipcRenderer.invoke(CH.SAVE_PNG, { bytes, defaultName }),
+  saveCsv: (content, defaultName) =>
+    ipcRenderer.invoke(CH.SAVE_CSV, { content, defaultName }),
   readWorkerSource: () => ipcRenderer.invoke(CH.READ_WORKER_SOURCE),
 
   onTriggerOpen: (cb) => {
@@ -29,5 +32,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const listener = (_evt, payload) => cb(payload);
     ipcRenderer.on(CH.OPEN_FILE, listener);
     return () => ipcRenderer.removeListener(CH.OPEN_FILE, listener);
-  },
+  }
 });
