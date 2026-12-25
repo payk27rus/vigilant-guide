@@ -22,6 +22,9 @@ import {
   buildEventsCsv,
   buildTableCsv,
 } from './core/csv-export.mjs';
+import {
+  loadRecent, addRecent, removeRecent, clearRecent,
+} from './core/recent.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
@@ -48,9 +51,19 @@ const exportCsvBtn = $('exportCsvBtn');
 const exportVirtualBtn = $('exportVirtualBtn');
 const exportEventsBtn = $('exportEventsBtn');
 const exportTableBtn = $('exportTableBtn');
+const recentBtn = $('recentBtn');
+const recentPopover = $('recentPopover');
+const recentPopoverList = $('recentPopoverList');
+const clearRecentBtn = $('clearRecentBtn');
+const emptyRecent = $('emptyRecent');
+const hotkeysBtn = $('hotkeysBtn');
+const hotkeysModal = $('hotkeysModal');
+const hkOverlay = $('hkOverlay');
+const hkCloseBtn = $('hkCloseBtn');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
+let currentRecentList = loadRecent();
 
 const initialCfg = loadConfig();
 setState({
@@ -278,7 +291,170 @@ function drawChart() {
   });
 }
 
-async function handleFileLoad(file) {
+/* ===== НЕДАВНИЕ ФАЙЛЫ ===== */
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
+}
+
+function formatRecentTime(ts) {
+  try {
+    const d = new Date(ts);
+    const now = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    if (d.toDateString() === now.toDateString()) return time;
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)} ${time}`;
+  } catch {
+    return '';
+  }
+}
+
+function buildRecentListHtml(list, limit) {
+  if (!list || list.length === 0) {
+    return '<div class="recent-empty">Нет недавних файлов</div>';
+  }
+  return list.slice(0, limit).map((item, idx) => `
+    <button class="recent-item" data-idx="${idx}" title="${escapeHtml(item.path)}">
+      <span class="recent-name">${escapeHtml(item.name)}</span>
+      <span class="recent-path">${escapeHtml(item.path)}</span>
+      <span class="recent-time">${formatRecentTime(item.time)}</span>
+    </button>
+  `).join('');
+}
+
+function refreshRecentUI(list = currentRecentList) {
+  currentRecentList = Array.isArray(list) ? list : [];
+  if (recentPopoverList) {
+    recentPopoverList.innerHTML = buildRecentListHtml(currentRecentList, 10);
+  }
+  if (emptyRecent) {
+    if (currentRecentList.length === 0) {
+      emptyRecent.innerHTML = '';
+    } else {
+      emptyRecent.innerHTML =
+        '<div class="empty-recent-title">Недавние логи</div>' +
+        buildRecentListHtml(currentRecentList, 4);
+    }
+  }
+}
+
+function closeRecentPopover() {
+  if (recentPopover) recentPopover.classList.remove('open');
+}
+
+function positionRecentPopover() {
+  if (!recentPopover || !recentBtn) return;
+  const r = recentBtn.getBoundingClientRect();
+  const w = 340;
+  let left = r.left;
+  if (left + w > window.innerWidth - 8) left = window.innerWidth - w - 8;
+  if (left < 8) left = 8;
+  recentPopover.style.left = left + 'px';
+  recentPopover.style.top = (r.bottom + 6) + 'px';
+}
+
+async function openRecentItem(item) {
+  closeRecentPopover();
+  if (!item || !item.path) return;
+  if (!window.electronAPI?.isElectron) {
+    showToast('Открытие по пути доступно только в приложении');
+    return;
+  }
+  try {
+    const f = await window.electronAPI.readFile(item.path);
+    if (!f || f.error) {
+      const list = removeRecent(item.path);
+      refreshRecentUI(list);
+      showToast('Не удалось открыть: ' + (f?.error || item.path));
+      return;
+    }
+    await handleFileLoad(new File([f.buffer], f.name || item.name), item.path);
+  } catch (e) {
+    showToast('Ошибка открытия: ' + e.message);
+  }
+}
+
+function bindRecentContainer(el) {
+  if (!el) return;
+  el.addEventListener('click', (e) => {
+    const btn = e.target.closest('.recent-item');
+    if (!btn) return;
+    const idx = Number(btn.dataset.idx);
+    const item = currentRecentList[idx];
+    if (item) openRecentItem(item);
+  });
+}
+
+bindRecentContainer(recentPopoverList);
+bindRecentContainer(emptyRecent);
+
+if (recentBtn) {
+  recentBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!recentPopover) return;
+    if (recentPopover.classList.contains('open')) {
+      closeRecentPopover();
+    } else {
+      currentRecentList = loadRecent();
+      refreshRecentUI();
+      positionRecentPopover();
+      recentPopover.classList.add('open');
+    }
+  });
+}
+
+if (clearRecentBtn) {
+  clearRecentBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    currentRecentList = clearRecent();
+    refreshRecentUI();
+    showToast('Список недавних очищен');
+  });
+}
+
+document.addEventListener('click', (e) => {
+  if (!recentPopover || !recentPopover.classList.contains('open')) return;
+  if (recentPopover.contains(e.target) || (recentBtn && recentBtn.contains(e.target))) return;
+  closeRecentPopover();
+});
+
+refreshRecentUI();
+
+/* ===== ГОРЯЧИЕ КЛАВИШИ: ОКНО ===== */
+
+function openHotkeysModal() {
+  hotkeysModal?.classList.add('open');
+  hkOverlay?.classList.add('open');
+}
+
+function closeHotkeysModal() {
+  hotkeysModal?.classList.remove('open');
+  hkOverlay?.classList.remove('open');
+}
+
+function toggleHotkeysModal() {
+  if (hotkeysModal?.classList.contains('open')) closeHotkeysModal();
+  else openHotkeysModal();
+}
+
+function closeAllModals() {
+  closeHotkeysModal();
+  closeRecentPopover();
+  $('engineOverlay')?.classList.remove('open');
+  $('engineModal')?.classList.remove('open');
+  $('aiModal')?.classList.remove('open');
+}
+
+if (hotkeysBtn) hotkeysBtn.addEventListener('click', openHotkeysModal);
+if (hkCloseBtn) hkCloseBtn.addEventListener('click', closeHotkeysModal);
+if (hkOverlay) hkOverlay.addEventListener('click', closeHotkeysModal);
+
+/* ===== ЗАГРУЗКА ЛОГА ===== */
+
+async function handleFileLoad(file, sourcePath = '') {
   if (!file) return;
   try {
     const data = await parseFile(file);
@@ -316,6 +492,12 @@ async function handleFileLoad(file) {
       cursorB: null,
       events,
     });
+
+    if (sourcePath && window.electronAPI?.isElectron) {
+      const list = addRecent(sourcePath, file.name);
+      refreshRecentUI(list);
+    }
+
     showToast('Загружено: ' + file.name);
   } catch (e) {
     console.error(e);
@@ -479,21 +661,78 @@ $('loopBtn').onclick = () => {
 };
 scrubber.oninput = () => { stopPlaying(); setFloatIndex(parseFloat(scrubber.value)); };
 
+/* ===== КЛАВИАТУРА ===== */
+
 window.addEventListener('keydown', (e) => {
   const tag = e.target.tagName;
   const isFormEl = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || e.target.isContentEditable;
+  const mod = e.ctrlKey || e.metaKey;
+
+  if (e.key === 'Escape') {
+    closeAllModals();
+    return;
+  }
+  if (e.key === 'F1') {
+    e.preventDefault();
+    toggleHotkeysModal();
+    return;
+  }
+
+  if (mod) {
+    if (e.code === 'KeyO') {
+      e.preventDefault();
+      if (e.shiftKey) openCompareDialog();
+      else openLogDialog();
+      return;
+    }
+    if (e.code === 'KeyS') {
+      e.preventDefault();
+      $('exportBtn')?.click();
+      return;
+    }
+    if (e.code === 'KeyE') {
+      e.preventDefault();
+      exportCsvBtn?.click();
+      return;
+    }
+    return;
+  }
+
   if (isFormEl) return;
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.altKey) return;
 
-  const key = e.key.toLowerCase();
-  if (key === 'a') { setState({ cursorA: getState().currentFloatIndex }); showToast('Курсор A установлен'); return; }
-  if (key === 'b') { setState({ cursorB: getState().currentFloatIndex }); showToast('Курсор B установлен'); return; }
-  if (key === 'c') { setState({ cursorA: null, cursorB: null }); showToast('Курсоры A/B сброшены'); return; }
+  if (e.code === 'KeyA') { setState({ cursorA: getState().currentFloatIndex }); showToast('Курсор A установлен'); return; }
+  if (e.code === 'KeyB') { setState({ cursorB: getState().currentFloatIndex }); showToast('Курсор B установлен'); return; }
+  if (e.code === 'KeyC') { setState({ cursorA: null, cursorB: null }); showToast('Курсоры A/B сброшены'); return; }
+  if (e.code === 'KeyG') {
+    if (getState().compareEnabled) {
+      const next = getState().compareMode === 'split' ? 'overlay' : 'split';
+      setState({ compareMode: next });
+      showToast(next === 'split' ? 'Сравнение: раздельно' : 'Сравнение: наложение');
+    }
+    return;
+  }
+  if (e.code === 'KeyM') { openEngineDrawer(); return; }
+  if (e.code === 'Digit1') { setState({ viewMode: 'gauges' }); return; }
+  if (e.code === 'Digit2') { setState({ viewMode: 'lanes' }); return; }
+  if (e.code === 'Home') { e.preventDefault(); stopPlaying(); setFloatIndex(0); return; }
+  if (e.code === 'End') { e.preventDefault(); stopPlaying(); setFloatIndex(getState().N - 1); return; }
 
-  if (e.code === 'Space') { e.preventDefault(); playBtn.click(); }
-  if (e.key === 'ArrowLeft') { stopPlaying(); setFloatIndex(getState().currentFloatIndex - (e.shiftKey ? 10 : 1)); }
-  if (e.key === 'ArrowRight') { stopPlaying(); setFloatIndex(getState().currentFloatIndex + (e.shiftKey ? 10 : 1)); }
+  const state = getState();
+  if (state.viewMode !== 'gauges') {
+    if (e.code === 'Equal' || e.code === 'NumpadAdd') { e.preventDefault(); $('zoomInBtn')?.click(); return; }
+    if (e.code === 'Minus' || e.code === 'NumpadSubtract') { e.preventDefault(); $('zoomOutBtn')?.click(); return; }
+    if (e.code === 'Digit0' || e.code === 'Numpad0') { e.preventDefault(); $('zoomResetBtn')?.click(); return; }
+  }
+
+  if (e.code === 'Space') { e.preventDefault(); playBtn.click(); return; }
+  if (e.code === 'ArrowLeft') { stopPlaying(); setFloatIndex(getState().currentFloatIndex - (e.shiftKey ? 10 : 1)); return; }
+  if (e.code === 'ArrowRight') { stopPlaying(); setFloatIndex(getState().currentFloatIndex + (e.shiftKey ? 10 : 1)); return; }
+
+  if (e.key === '?' || (e.code === 'Slash' && e.shiftKey)) { toggleHotkeysModal(); return; }
 });
+
+/* ===== ТАБЫ ПРАВОЙ ПАНЕЛИ ===== */
 
 document.querySelectorAll('.ro-tab').forEach(tab => {
   tab.onclick = () => {
@@ -504,6 +743,8 @@ document.querySelectorAll('.ro-tab').forEach(tab => {
   };
 });
 
+/* ===== ДИАЛОГИ ===== */
+
 async function openLogDialog() {
   if (window.electronAPI && window.electronAPI.isElectron) {
     try {
@@ -511,7 +752,7 @@ async function openLogDialog() {
       if (!filePath) return;
       const f = await window.electronAPI.readFile(filePath);
       if (f && f.error) { alert('Ошибка чтения: ' + f.error); return; }
-      if (f && f.buffer) handleFileLoad(new File([f.buffer], f.name));
+      if (f && f.buffer) handleFileLoad(new File([f.buffer], f.name), filePath);
     } catch (e) { alert('Ошибка диалога: ' + e.message); }
   } else $('fileInput').click();
 }
@@ -526,7 +767,10 @@ window.addEventListener('drop', (e) => {
   if (!f) return;
   if (f.name.endsWith('.msq')) f.text().then(loadMsqFromText);
   else if (e.shiftKey) handleCompareFileLoad(f);
-  else handleFileLoad(f);
+  else {
+    const path = window.electronAPI?.getPathForFile ? window.electronAPI.getPathForFile(f) : '';
+    handleFileLoad(f, path);
+  }
 });
 
 holder.addEventListener('wheel', (e) => {
@@ -574,6 +818,8 @@ panSlider.oninput = () => {
   const newPan = panFromSlider(panSlider.value, rect.width, PAD, state.zoomFactor);
   setState({ panOffset: newPan });
 };
+
+/* ===== МЕНЮ НАСТРОЕК ===== */
 
 function openEngineDrawer() {
   const { ENGINE_CONFIG, injectorSize, fuelPressure } = getState();
@@ -657,6 +903,8 @@ $('emSaveBtn').onclick = () => {
   showToast('Настройки и пороги сохранены');
   $('emCloseBtn').click();
 };
+
+/* ===== CSV ЭКСПОРТ ===== */
 
 function csvBaseName(state, suffix) {
   const base = (state.fileName || 'log')
