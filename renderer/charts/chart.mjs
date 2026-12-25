@@ -1,11 +1,23 @@
 import { xForIndex, yForVal, interpolateValue, findFloatIndexForTimeIn } from './viewport.mjs';
 
-function drawEvents(ctx, events, w, pad, N, panOffset, zoomFactor) {
+function drawEvents(ctx, events, w, h, pad, N, panOffset, zoomFactor) {
   if (!events || !events.length) return;
   for (const ev of events) {
     const x = xForIndex(ev.index, N, w, pad, panOffset, zoomFactor);
     if (x < pad.left - 6 || x > w - pad.right + 6) continue;
     const color = ev.severity === 'high' ? '#ff6b6b' : ev.severity === 'medium' ? '#ffb020' : '#4ec9ff';
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, h - pad.bottom);
+    ctx.stroke();
+    ctx.restore();
+
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.moveTo(x - 4, pad.top);
@@ -22,7 +34,7 @@ function drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB)
     const x = xForIndex(c, N, w, pad, panOffset, zoomFactor);
     if (x < pad.left || x > w - pad.right) return;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.2;
     ctx.setLineDash([6, 3]);
     ctx.beginPath();
     ctx.moveTo(x, pad.top);
@@ -99,7 +111,7 @@ export function renderChart(ctx, opts) {
     }
   }
 
-  drawEvents(ctx, events, w, pad, N, panOffset, zoomFactor);
+  drawEvents(ctx, events, w, h, pad, N, panOffset, zoomFactor);
   drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB);
 
   if (N > 0) {
