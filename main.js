@@ -2,15 +2,17 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const path = require('path');
 const fs = require('fs');
 
+const MAX_FILE_SIZE = 512 * 1024 * 1024;
+
 const CH = {
   PICK_FILE: 'pick-file',
   READ_FILE: 'read-file',
   SAVE_PNG: 'save-png',
+  SAVE_CSV: 'save-csv',
+  READ_WORKER_SOURCE: 'read-worker-source',
   TRIGGER_OPEN: 'trigger-open',
   OPEN_FILE: 'open-file'
 };
-
-const MAX_FILE_SIZE = 512 * 1024 * 1024; // 512 МБ — защита от OOM
 
 let mainWindow = null;
 
@@ -93,17 +95,6 @@ ipcMain.handle(CH.READ_FILE, async (_evt, filePath) => {
   }
 });
 
-ipcMain.handle(CH.READ_WORKER_SOURCE, async () => {
-  try {
-    return await fs.promises.readFile(
-      path.join(__dirname, 'renderer', 'parsers', 'worker.bundle.mjs'),
-      'utf8'
-    );
-  } catch (e) {
-    console.error('[worker-source]', e);
-    return '';
-  }
-});
 ipcMain.handle(CH.SAVE_PNG, async (_evt, payload) => {
   try {
     const { bytes, defaultName } = payload || {};
@@ -128,6 +119,44 @@ ipcMain.handle(CH.SAVE_PNG, async (_evt, payload) => {
   } catch (e) {
     console.error('[save-png]', e);
     return { error: e.message };
+  }
+});
+
+ipcMain.handle(CH.SAVE_CSV, async (_evt, payload) => {
+  try {
+    const { content, defaultName } = payload || {};
+    if (typeof content !== 'string' || content.length === 0) {
+      return { error: 'Пустые данные CSV' };
+    }
+
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Сохранить CSV',
+      defaultPath: defaultName || 'export.csv',
+      filters: [{ name: 'CSV', extensions: ['csv'] }]
+    });
+
+    if (res.canceled || !res.filePath) return { canceled: true };
+
+    let filePath = res.filePath;
+    if (!filePath.toLowerCase().endsWith('.csv')) filePath += '.csv';
+
+    await fs.promises.writeFile(filePath, content, 'utf8');
+    return { path: filePath };
+  } catch (e) {
+    console.error('[save-csv]', e);
+    return { error: e.message };
+  }
+});
+
+ipcMain.handle(CH.READ_WORKER_SOURCE, async () => {
+  try {
+    return await fs.promises.readFile(
+      path.join(__dirname, 'renderer', 'parsers', 'worker.bundle.mjs'),
+      'utf8'
+    );
+  } catch (e) {
+    console.error('[worker-source]', e);
+    return '';
   }
 });
 
