@@ -1,8 +1,6 @@
 import { interpolateValue } from './viewport.mjs';
 import { DEFAULT_THRESHOLDS } from '../core/config.mjs';
 
-/* ===== ХЕЛПЕРЫ ШКАЛЫ ===== */
-
 export function niceStep(span, targetTicks = 5) {
   if (!isFinite(span) || span <= 0) return 1;
   const raw = span / targetTicks;
@@ -47,8 +45,6 @@ export function decideGaugeDigits(step, span) {
   if (step < 10) return 1;
   return 0;
 }
-
-/* ===== ЦВЕТОВЫЕ ЗОНЫ ===== */
 
 const ZONE_GREEN = 'rgba(46, 204, 113, 0.38)';
 const ZONE_YELLOW = 'rgba(255, 193, 7, 0.42)';
@@ -148,8 +144,6 @@ export function getGaugeZones(name, unit, min, max, thresholds = {}) {
 
   return zones;
 }
-
-/* ===== ОТРИСОВКА ===== */
 
 function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -287,6 +281,9 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   const valDigits = decideGaugeDigits(step, span);
   const hasVal = curVal !== null && isFinite(curVal);
 
+  const hasCompare = s.compareValue !== undefined && s.compareValue !== null && isFinite(s.compareValue);
+
+  // Основная стрелка A
   if (hasVal) {
     const ang = angleFor(curVal);
     const cos = Math.cos(ang), sin = Math.sin(ang);
@@ -303,6 +300,21 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
     ctx.fill();
   }
 
+  // Вторая стрелка B (тонкая голубая)
+  if (hasCompare) {
+    const angB = angleFor(s.compareValue);
+    const cosB = Math.cos(angB), sinB = Math.sin(angB);
+    const tipRB = arcR - Math.max(6, R * 0.08);
+    const tailRB = -R * 0.06;
+    ctx.strokeStyle = 'rgba(78, 201, 255, 0.9)';
+    ctx.lineWidth = Math.max(1.5, R * 0.025);
+    ctx.beginPath();
+    ctx.moveTo(cx + cosB * tailRB, cy + sinB * tailRB);
+    ctx.lineTo(cx + cosB * tipRB, cy + sinB * tipRB);
+    ctx.stroke();
+  }
+
+  // Ступица
   ctx.fillStyle = '#1b222c';
   ctx.beginPath();
   ctx.arc(cx, cy, Math.max(6, R * 0.11), 0, Math.PI * 2);
@@ -316,6 +328,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   ctx.arc(cx, cy, Math.max(2.2, R * 0.045), 0, Math.PI * 2);
   ctx.fill();
 
+  // Цифровое значение A
   const valY = cy + R * 0.62;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -323,10 +336,17 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   ctx.font = `700 ${Math.max(13, R * 0.26)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
   ctx.fillText(hasVal ? fmt(curVal, valDigits) : '—', cx, valY);
 
+  if (hasCompare) {
+    ctx.fillStyle = '#4ec9ff';
+    ctx.font = `${Math.max(8, R * 0.11)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    ctx.fillText(`B: ${fmt(s.compareValue, valDigits)}`, cx, valY + Math.max(9, R * 0.17));
+  }
+
   if (s.unit) {
     ctx.fillStyle = '#8b949e';
     ctx.font = `${Math.max(9, R * 0.12)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-    ctx.fillText(s.unit, cx, valY + Math.max(10, R * 0.2));
+    const unitOffset = hasCompare ? Math.max(18, R * 0.32) : Math.max(10, R * 0.2);
+    ctx.fillText(s.unit, cx, valY + unitOffset);
   }
 }
 
