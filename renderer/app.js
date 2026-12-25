@@ -17,6 +17,11 @@ import {
   findMatchingSeriesByName,
   interpolateTimeAt,
 } from './core/compare.mjs';
+import {
+  buildChannelsCsv,
+  buildEventsCsv,
+  buildTableCsv,
+} from './core/csv-export.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
@@ -39,6 +44,10 @@ const loadCompareBtn = $('loadCompareBtn');
 const compareFileInput = $('compareFileInput');
 const compareModeBtn = $('compareModeBtn');
 const clearCompareBtn = $('clearCompareBtn');
+const exportCsvBtn = $('exportCsvBtn');
+const exportVirtualBtn = $('exportVirtualBtn');
+const exportEventsBtn = $('exportEventsBtn');
+const exportTableBtn = $('exportTableBtn');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
@@ -125,11 +134,7 @@ function showToast(text) {
 function findFloatIndexForTime(t) {
   const { DATA, N } = getState();
   if (N === 0) return 0;
-  if (t <= DATA.time[0]) return 0;
-  if (t >= DATA.time[N - 1]) return N - 1;
-  let lo = 0, hi = N - 1;
-  while (lo + 1 < hi) { const mid = (lo + hi) >> 1; if (DATA.time[mid] <= t) lo = mid; else hi = mid; }
-  return DATA.time[hi] === DATA.time[lo] ? lo : lo + (t - DATA.time[lo]) / (DATA.time[hi] - DATA.time[lo]);
+  return findFloatIndexForTimeIn(DATA.time, N, t);
 }
 
 function setFloatIndex(fIdx) {
@@ -652,6 +657,83 @@ $('emSaveBtn').onclick = () => {
   showToast('Настройки и пороги сохранены');
   $('emCloseBtn').click();
 };
+
+function csvBaseName(state, suffix) {
+  const base = (state.fileName || 'log')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .trim() || 'log';
+  return `${base}_${suffix}.csv`;
+}
+
+async function saveTextFile(text, filename) {
+  if (window.electronAPI?.isElectron && window.electronAPI.saveCsv) {
+    try {
+      const res = await window.electronAPI.saveCsv(text, filename);
+      if (res?.canceled) return null;
+      if (res?.error) { showToast('Ошибка сохранения: ' + res.error); return null; }
+      showToast('CSV сохранён: ' + res.path);
+      return res.path;
+    } catch (e) {
+      showToast('Ошибка сохранения: ' + e.message);
+      return null;
+    }
+  } else {
+    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('CSV сохранён');
+    return filename;
+  }
+}
+
+if (exportCsvBtn) {
+  exportCsvBtn.addEventListener('click', async () => {
+    const state = getState();
+    if (state.N === 0) return showToast('Сначала загрузите лог!');
+    const onlyActive = state.active.size > 0;
+    const csv = buildChannelsCsv(state, { onlyActive, onlyVirtual: false });
+    if (!csv) return showToast('Нет данных для экспорта');
+    await saveTextFile(csv, csvBaseName(state, onlyActive ? 'active' : 'all'));
+  });
+}
+
+if (exportVirtualBtn) {
+  exportVirtualBtn.addEventListener('click', async () => {
+    const state = getState();
+    if (state.N === 0) return showToast('Сначала загрузите лог!');
+    const csv = buildChannelsCsv(state, { onlyActive: false, onlyVirtual: true });
+    if (!csv) return showToast('Виртуальные каналы не найдены');
+    await saveTextFile(csv, csvBaseName(state, 'virtual'));
+  });
+}
+
+if (exportEventsBtn) {
+  exportEventsBtn.addEventListener('click', async () => {
+    const state = getState();
+    if (state.N === 0) return showToast('Сначала загрузите лог!');
+    if (!state.events || state.events.length === 0) return showToast('События не найдены');
+    const csv = buildEventsCsv(state);
+    if (!csv) return showToast('Нет событий');
+    await saveTextFile(csv, csvBaseName(state, 'events'));
+  });
+}
+
+if (exportTableBtn) {
+  exportTableBtn.addEventListener('click', async () => {
+    const state = getState();
+    if (state.N === 0) return showToast('Сначала загрузите лог!');
+    const csv = buildTableCsv(state);
+    if (!csv) return showToast('Нет данных таблицы');
+    await saveTextFile(csv, csvBaseName(state, 'table'));
+  });
+}
 
 window.addEventListener('resize', () => requestAnimationFrame(drawChart));
 
