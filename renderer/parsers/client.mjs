@@ -10,6 +10,7 @@ let blobUrl = null;
 
 async function getWorkerSource() {
   if (sourcePromise) return sourcePromise;
+
   sourcePromise = (async () => {
     if (window.electronAPI?.readWorkerSource) {
       try {
@@ -24,6 +25,7 @@ async function getWorkerSource() {
     } catch {}
     return null;
   })();
+
   return sourcePromise;
 }
 
@@ -34,7 +36,9 @@ async function ensureWorker() {
   const src = await getWorkerSource();
   if (!src) throw new Error('worker source unavailable');
 
-  if (!blobUrl) blobUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  if (!blobUrl) {
+    blobUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+  }
 
   worker = new Worker(blobUrl, { type: 'module' });
 
@@ -66,6 +70,7 @@ async function ensureWorker() {
 async function send(msg, transfer) {
   const w = await ensureWorker();
   const id = nextId++;
+
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       if (pending.has(id)) {
@@ -73,6 +78,7 @@ async function send(msg, transfer) {
         reject(new Error('Worker timeout'));
       }
     }, WORKER_TIMEOUT_MS);
+
     pending.set(id, { resolve, reject, timer });
     w.postMessage({ id, ...msg }, transfer || []);
   });
@@ -80,14 +86,17 @@ async function send(msg, transfer) {
 
 async function parseFileAsync(file) {
   const ext = file.name.split('.').pop().toLowerCase();
+
   if (ext === 'mlg') {
     const buf = await file.arrayBuffer();
     return send({ kind: 'parse', ext, buffer: buf }, [buf]);
   }
-  if (ext === 'csv' || ext === 'json') {
+
+  if (ext === 'csv' || ext === 'msl' || ext === 'json') {
     const text = await file.text();
     return send({ kind: 'parse', ext, text });
   }
+
   throw new Error('Формат не поддерживается: .' + ext);
 }
 
