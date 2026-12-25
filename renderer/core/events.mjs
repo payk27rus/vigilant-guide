@@ -1,4 +1,4 @@
-// Автопоиск событий по логу: Knock, отсечка, перегрев, передув, бедная/богатая смесь под наддувом.
+import { DEFAULT_THRESHOLDS } from './config.mjs';
 
 function findSeries(series, patterns) {
   for (const re of patterns) {
@@ -18,7 +18,8 @@ function maxFinite(values) {
   return mx === -Infinity ? null : mx;
 }
 
-export function detectEvents(series, time) {
+export function detectEvents(series, time, thresholds = {}) {
+  const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const N = time ? time.length : 0;
   if (!N || !series || !series.length) return [];
   const out = [];
@@ -51,19 +52,23 @@ export function detectEvents(series, time) {
   // Knock
   const knockS = findSeries(series, [/knock/i]);
   if (knockS) {
-    addRun('knock', knockS.values, (i, v) => v > 2,
-      v => `Knock: ${v.toFixed(1)}`,
-      v => v > 5 ? 'high' : 'medium');
+    addRun('knock', knockS.values,
+      (i, v) => v > t.knockWarn,
+      v => `Knock: ${v.toFixed(1)} (порог ${t.knockWarn})`,
+      v => v >= t.knockDanger ? 'high' : 'medium');
   }
 
-  // Rev limiter (если максимум RPM > 4000)
+  // Rev limiter
   const rpmS = findSeries(series, [/^rpm$/i, /оборот/i, /engine.?speed/i]);
   if (rpmS) {
     const maxRpm = maxFinite(rpmS.values);
-    if (maxRpm && maxRpm > 4000) {
-      const thr = maxRpm * 0.97;
-      addRun('rev', rpmS.values, (i, v) => v >= thr,
-        v => `Отсечка: ${v.toFixed(0)} RPM`,
+    const thr = t.rpmRedline > 0
+      ? t.rpmRedline * 0.98
+      : (maxRpm && maxRpm > 4000 ? maxRpm * 0.97 : null);
+    if (thr !== null) {
+      addRun('rev', rpmS.values,
+        (i, v) => v >= thr,
+        v => `Отсечка: ${v.toFixed(0)} RPM (лимит ${t.rpmRedline > 0 ? t.rpmRedline : 'авто'})`,
         () => 'medium', 2);
     }
   }
@@ -71,26 +76,32 @@ export function detectEvents(series, time) {
   // Coolant
   const coolS = findSeries(series, [/coolant/i]);
   if (coolS) {
-    addRun('coolant', coolS.values, (i, v) => v > 105,
-      v => `Темп ОЖ: ${v.toFixed(0)}°C`,
-      v => v > 110 ? 'high' : 'medium');
+    addRun('coolant', coolS.values,
+      (i, v) => v > t.coolantWarn,
+      v => `Темп ОЖ: ${v.toFixed(0)}°C (порог ${t.coolantWarn}°C)`,
+      v => v > t.coolantDanger ? 'high' : 'medium');
   }
 
   // Injector duty
   const dutyS = findSeries(series, [/inj.*duty/i, /^duty$/i]);
   if (dutyS) {
-    addRun('duty', dutyS.values, (i, v) => v > 90,
-      v => `Форсунки: ${v.toFixed(0)}%`,
-      v => v > 95 ? 'high' : 'medium');
+    addRun('duty', dutyS.values,
+      (i, v) => v > t.dutyWarn,
+      v => `Форсунки: ${v.toFixed(0)}% (порог ${t.dutyWarn}%)`,
+      v => v > t.dutyDanger ? 'high' : 'medium');
   }
 
   // Battery
   const batS = findSeries(series, [/battery/i, /напряж/i]);
   if (batS) {
-    addRun('battery_low', batS.values, (i, v) => v < 11.5,
-      v => `Низкое напряжение: ${v.toFixed(1)} V`, () => 'medium');
-    addRun('battery_high', batS.values, (i, v) => v > 15.5,
-      v => `Высокое напряжение: ${v.toFixed(1)} V`, () => 'medium');
+    addRun('battery_low', batS.values,
+      (i, v) => v < t.batteryLow,
+      v => `Низкое напряжение: ${v.toFixed(1)} V (< ${t.batteryLow} V)`,
+      () => 'medium');
+    addRun('battery_high', batS.values,
+      (i, v) => v > t.batteryHigh,
+      v => `Высокое напряжение: ${v.toFixed(1)} V (> ${t.batteryHigh} V)`,
+      () => 'medium');
   }
 
   // Lean / rich under boost
@@ -98,19 +109,22 @@ export function detectEvents(series, time) {
   const afrS = findSeries(series, [/wideband/i, /^afr$/i, /^wb\d*$/i, /air.?fuel/i]);
   if (mapS && afrS) {
     addRun('lean_boost', afrS.values,
-      (i, v) => Number.isFinite(mapS.values[i]) && mapS.values[i] > 130 && v > 16.0,
-      v => `Бедная смесь под наддувом: AFR ${v.toFixed(1)}`, () => 'high');
+      (i, v) => Number.isFinite(mapS.values[i]) && mapS.values[i] > t.boostStart && v > t.afrLean,
+      v => `Бедная смесь под наддувом: AFR ${v.toFixed(1)} (> ${t.afrLean})`,
+      () => 'high');
     addRun('rich_boost', afrS.values,
-      (i, v) => Number.isFinite(mapS.values[i]) && mapS.values[i] > 130 && v < 9.5,
-      v => `Богатая смесь под наддувом: AFR ${v.toFixed(1)}`, () => 'medium');
+      (i, v) => Number.isFinite(mapS.values[i]) && mapS.values[i] > t.boostStart && v < t.afrRich,
+      v => `Богатая смесь под наддувом: AFR ${v.toFixed(1)} (< ${t.afrRich})`,
+      () => 'medium');
   }
 
-  // Overboost
+  // Overboost (виртуальный Boost, кПа)
   const boostS = findSeries(series, [/^boost$/i]);
   if (boostS) {
-    addRun('overboost', boostS.values, (i, v) => v > 180,
-      v => `Передув: ${v.toFixed(0)} kPa`,
-      v => v > 220 ? 'high' : 'medium');
+    addRun('overboost', boostS.values,
+      (i, v) => v > t.boostOverWarn,
+      v => `Передув: ${v.toFixed(0)} kPa (порог ${t.boostOverWarn})`,
+      v => v > t.boostOverDanger ? 'high' : 'medium');
   }
 
   // Дедуп одинаковых типов в пределах 0.5 с
