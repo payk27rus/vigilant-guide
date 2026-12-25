@@ -1,6 +1,50 @@
 import { toFloat32, toFloat64 } from './typed.mjs';
 
-const SIZE = { 0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 8, 7: 4, 10: 1, 11: 2, 12: 4 };
+const TYPE_MAP_V2 = {
+  0:  { size: 1, kind: 'u8' },
+  1:  { size: 1, kind: 'i8' },
+  2:  { size: 2, kind: 'u16', endian: 'be' },
+  3:  { size: 2, kind: 'i16', endian: 'be' },
+  4:  { size: 4, kind: 'u32', endian: 'be' },
+  5:  { size: 4, kind: 'i32', endian: 'be' },
+  6:  { size: 8, kind: 'i64', endian: 'be' },
+  7:  { size: 4, kind: 'f32', endian: 'be' },
+  10: { size: 1, kind: 'u8' },
+  11: { size: 2, kind: 'u16', endian: 'be' },
+  12: { size: 4, kind: 'u32', endian: 'be' },
+};
+
+const TYPE_MAP_V3_EXTRA = {
+  13: { size: 8, kind: 'f64', endian: 'be' },
+  16: { size: 1, kind: 'u8' },
+  17: { size: 1, kind: 'i8' },
+  18: { size: 2, kind: 'u16', endian: 'le' },
+  19: { size: 2, kind: 'i16', endian: 'le' },
+  20: { size: 4, kind: 'u32', endian: 'le' },
+  21: { size: 4, kind: 'i32', endian: 'le' },
+  22: { size: 8, kind: 'i64', endian: 'le' },
+  23: { size: 4, kind: 'f32', endian: 'le' },
+  24: { size: 1, kind: 'u8' },
+  25: { size: 2, kind: 'u16', endian: 'le' },
+  26: { size: 4, kind: 'u32', endian: 'le' },
+  29: { size: 8, kind: 'f64', endian: 'le' },
+};
+
+function getFieldType(type, version) {
+  if (version >= 3 && TYPE_MAP_V3_EXTRA[type]) return TYPE_MAP_V3_EXTRA[type];
+  if (TYPE_MAP_V2[type]) return TYPE_MAP_V2[type];
+
+  if (version >= 3 && type >= 16) {
+    const base = TYPE_MAP_V2[type - 16];
+    if (base) {
+      return {
+        ...base,
+        endian: base.size > 1 ? 'le' : base.endian,
+      };
+    }
+  }
+  return null;
+}
 
 export function parseMLG(buffer) {
   const dv = new DataView(buffer);
@@ -22,7 +66,7 @@ export function parseMLG(buffer) {
   }
 
   const version = dv.getUint16(6);
-  if (version !== 1 && version !== 2) {
+  if (version !== 1 && version !== 2 && version !== 3) {
     throw new Error(`MLVLG: неподдерживаемая версия ${version}`);
   }
 
@@ -49,41 +93,49 @@ export function parseMLG(buffer) {
     if (base + FIELD_LEN > buffer.byteLength) {
       throw new Error(`MLVLG: обрезанный заголовок на поле ${i}`);
     }
+
     const type = u8[base];
-    const size = SIZE[type];
-    const name = readStr(base + 1, NAME_LEN);
-    if (size == null) {
-      throw new Error(`MLG: неизвестный тип поля ${type} (${name || '?'})`);
+    const info = getFieldType(type, version);
+    if (!info) {
+      throw new Error(`MLG: неизвестный тип поля ${type} (версия ${version})`);
     }
+
+    const name = readStr(base + 1, NAME_LEN);
     const units = readStr(base + 1 + NAME_LEN, UNITS_LEN);
+
     let scale = 1, transform = 0;
     if (type < 10) {
       const q = base + 1 + NAME_LEN + UNITS_LEN + 1;
       scale = dv.getFloat32(q);
       transform = dv.getFloat32(q + 4);
     }
-    fields.push({ type, name, units, scale, transform, size });
-    payloadSize += size;
+
+    fields.push({ type, name, units, scale, transform, ...info });
+    payloadSize += info.size;
   }
 
   let bigIntWarned = false;
-  const readVal = (o, type) => {
-    switch (type) {
-      case 0: case 10: return dv.getUint8(o);
-      case 1: return dv.getInt8(o);
-      case 2: case 11: return dv.getUint16(o);
-      case 3: return dv.getInt16(o);
-      case 4: case 12: return dv.getUint32(o);
-      case 5: return dv.getInt32(o);
-      case 6: {
-        const bi = dv.getBigInt64(o);
+
+  const readVal = (o, info) => {
+    const le = info.endian === 'le';
+
+    switch (info.kind) {
+      case 'u8': return dv.getUint8(o);
+      case 'i8': return dv.getInt8(o);
+      case 'u16': return le ? dv.getUint16(o, true) : dv.getUint16(o);
+      case 'i16': return le ? dv.getInt16(o, true) : dv.getInt16(o);
+      case 'u32': return le ? dv.getUint32(o, true) : dv.getUint32(o);
+      case 'i32': return le ? dv.getInt32(o, true) : dv.getInt32(o);
+      case 'f32': return le ? dv.getFloat32(o, true) : dv.getFloat32(o);
+      case 'f64': return le ? dv.getFloat64(o, true) : dv.getFloat64(o);
+      case 'i64': {
+        const bi = le ? dv.getBigInt64(o, true) : dv.getBigInt64(o);
         if (!bigIntWarned && (bi > BigInt(Number.MAX_SAFE_INTEGER) || bi < BigInt(Number.MIN_SAFE_INTEGER))) {
           bigIntWarned = true;
           warnings.push('MLG: значение BigInt64 вне safe-integer — возможна потеря точности');
         }
         return Number(bi);
       }
-      case 7: return dv.getFloat32(o);
       default: return 0;
     }
   };
@@ -100,7 +152,7 @@ export function parseMLG(buffer) {
       let fo = o + 4;
       for (let i = 0; i < numFields; i++) {
         const f = fields[i];
-        cols[i].push(readVal(fo, f.type) * f.scale + f.transform);
+        cols[i].push(readVal(fo, f) * f.scale + f.transform);
         fo += f.size;
       }
       o += dataStride;
