@@ -9,6 +9,15 @@ const state = {
   cursorA: null,
   cursorB: null,
   events: [],
+
+  // Сравнение с логом B
+  compareEnabled: false,
+  compareMode: 'overlay', // 'overlay' | 'split'
+  compareFileName: '',
+  DATA_B: { time: [], series: [] },
+  N_B: 0,
+  seriesByKey_B: {},
+
   playing: false,
   loopPlayback: false,
   zoomFactor: 1,
