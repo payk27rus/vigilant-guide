@@ -94,6 +94,7 @@ viewButtons.forEach(btn => btn.addEventListener('click', () => setState({ viewMo
 
 function syncCompareUI(state) {
   if (!loadCompareBtn) return;
+
   if (state.compareEnabled && state.compareFileName) {
     loadCompareBtn.classList.add('on');
     loadCompareBtn.title = `Лог B: ${state.compareFileName} (клик — сменить; Shift+Drop тоже)`;
