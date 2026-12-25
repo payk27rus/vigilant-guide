@@ -5,6 +5,8 @@ export function mountExport({ showToast } = {}) {
   const btn = document.getElementById('exportBtn');
   if (!btn) return;
 
+  btn.title = 'Сохранить PNG (с событиями и A/B)';
+
   btn.addEventListener('click', async () => {
     const state = getState();
     if (state.N === 0) {
