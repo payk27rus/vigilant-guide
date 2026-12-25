@@ -9,7 +9,7 @@ import {
 import { renderChart } from './charts/chart.mjs';
 import { renderGauges } from './charts/gauge.mjs';
 import { renderLanes } from './charts/lanes.mjs';
-import { loadConfig, saveConfig } from './core/config.mjs';
+import { loadConfig, saveConfig, DEFAULT_THRESHOLDS } from './core/config.mjs';
 import { buildVirtualChannels } from './core/virtual.mjs';
 import { detectEvents } from './core/events.mjs';
 import { mountParams } from './ui/params.mjs';
@@ -72,7 +72,7 @@ subscribe((state, changed) => {
       curTimeEl.textContent = interpolateTimeAt(state.currentFloatIndex).toFixed(4) + 's';
     }
   }
-  if (['currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset', 'viewMode', 'cursorA', 'cursorB', 'events']
+  if (['currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset', 'viewMode', 'cursorA', 'cursorB', 'events', 'ENGINE_CONFIG']
       .some(k => changed.includes(k))) {
     requestAnimationFrame(drawChart);
   }
@@ -125,11 +125,17 @@ function maxOfValues(values) {
   return m === -Infinity ? null : m;
 }
 
+function recalcEvents(state = getState()) {
+  if (!state.DATA || state.N === 0) return [];
+  const thresholds = state.ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS;
+  return detectEvents(state.DATA.series, state.DATA.time, thresholds);
+}
+
 function drawChart() {
   const state = getState();
   const {
     N, active, seriesByKey, currentFloatIndex, zoomFactor, panOffset,
-    viewMode = 'gauges', cursorA, cursorB, events = [],
+    viewMode = 'gauges', cursorA, cursorB, events = [], ENGINE_CONFIG,
   } = state;
 
   const rect = holder.getBoundingClientRect();
@@ -159,7 +165,13 @@ function drawChart() {
   if (viewMode === 'gauges') {
     if (zoomControlsEl) zoomControlsEl.style.display = 'none';
     panSliderWrap.style.display = 'none';
-    if (N > 0) renderGauges(ctx, { w, h, N, currentFloatIndex, series: baseSeries });
+    if (N > 0) {
+      renderGauges(ctx, {
+        w, h, N, currentFloatIndex,
+        series: baseSeries,
+        thresholds: ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS,
+      });
+    }
     return;
   }
 
@@ -226,7 +238,8 @@ async function handleFileLoad(file) {
     }
 
     decimateCache.clear();
-    const events = detectEvents(data.series, data.time);
+    const thresholds = getState().ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS;
+    const events = detectEvents(data.series, data.time, thresholds);
 
     totalTimeEl.textContent = (data.time.length > 0 ? data.time[data.time.length - 1].toFixed(3) : '0.000') + 's';
     scrubber.max = Math.max(0, data.time.length - 1);
@@ -442,6 +455,7 @@ panSlider.oninput = () => {
 
 function openEngineDrawer() {
   const { ENGINE_CONFIG, injectorSize, fuelPressure } = getState();
+  const th = { ...DEFAULT_THRESHOLDS, ...(ENGINE_CONFIG?.thresholds || {}) };
   const emBody = $('emBody');
   emBody.innerHTML = `
     <div class="em-section">
@@ -451,6 +465,25 @@ function openEngineDrawer() {
         <label>Цилиндров <input type="number" id="cfgCyl" value="${ENGINE_CONFIG.cylinders}"></label>
         <label>Форсунки (cc) <input type="number" id="cfgInj" value="${injectorSize}"></label>
         <label>Давление (бар) <input type="number" id="cfgPress" step="0.1" value="${fuelPressure}"></label>
+      </div>
+    </div>
+    <div class="em-section">
+      <div class="em-section-title">Пороги событий и зон</div>
+      <div class="em-grid">
+        <label>Отсечка, RPM <input type="number" id="thRpm" value="${th.rpmRedline}"></label>
+        <label>ОЖ предупр., °C <input type="number" id="thCoolW" value="${th.coolantWarn}"></label>
+        <label>ОЖ опасн., °C <input type="number" id="thCoolD" value="${th.coolantDanger}"></label>
+        <label>Наддув старт, кПа <input type="number" id="thBoostStart" value="${th.boostStart}"></label>
+        <label>Передув предупр., кПа <input type="number" id="thBoostW" value="${th.boostOverWarn}"></label>
+        <label>Передув опасн., кПа <input type="number" id="thBoostD" value="${th.boostOverDanger}"></label>
+        <label>AFR бедная <input type="number" step="0.1" id="thAfrLean" value="${th.afrLean}"></label>
+        <label>AFR богатая <input type="number" step="0.1" id="thAfrRich" value="${th.afrRich}"></label>
+        <label>Knock предупр. <input type="number" step="0.1" id="thKnockW" value="${th.knockWarn}"></label>
+        <label>Knock опасн. <input type="number" step="0.1" id="thKnockD" value="${th.knockDanger}"></label>
+        <label>Форсунки предупр., % <input type="number" id="thDutyW" value="${th.dutyWarn}"></label>
+        <label>Форсунки опасн., % <input type="number" id="thDutyD" value="${th.dutyDanger}"></label>
+        <label>АКБ мин, V <input type="number" step="0.1" id="thBatL" value="${th.batteryLow}"></label>
+        <label>АКБ макс, V <input type="number" step="0.1" id="thBatH" value="${th.batteryHigh}"></label>
       </div>
     </div>
   `;
@@ -467,16 +500,40 @@ $('engineOverlay').onclick = $('emCloseBtn').onclick;
 
 $('emSaveBtn').onclick = () => {
   const state = getState();
-  const cfg = { ...state.ENGINE_CONFIG };
-  cfg.displacement = parseFloat($('cfgDisp').value) || 2.0;
-  cfg.cylinders = parseInt($('cfgCyl').value) || 4;
-  const inj = parseFloat($('cfgInj').value) || 440;
-  const press = parseFloat($('cfgPress').value) || 3.0;
-  cfg.injectorSize = inj;
-  cfg.fuelPressure = press;
+  const oldTh = { ...DEFAULT_THRESHOLDS, ...(state.ENGINE_CONFIG?.thresholds || {}) };
+  const cfg = {
+    ...state.ENGINE_CONFIG,
+    displacement: parseFloat($('cfgDisp').value) || 2.0,
+    cylinders: parseInt($('cfgCyl').value) || 4,
+    injectorSize: parseFloat($('cfgInj').value) || 440,
+    fuelPressure: parseFloat($('cfgPress').value) || 3.0,
+    thresholds: {
+      rpmRedline: parseFloat($('thRpm').value) || oldTh.rpmRedline,
+      coolantWarn: parseFloat($('thCoolW').value) || oldTh.coolantWarn,
+      coolantDanger: parseFloat($('thCoolD').value) || oldTh.coolantDanger,
+      boostStart: parseFloat($('thBoostStart').value) || oldTh.boostStart,
+      boostOverWarn: parseFloat($('thBoostW').value) || oldTh.boostOverWarn,
+      boostOverDanger: parseFloat($('thBoostD').value) || oldTh.boostOverDanger,
+      afrLean: parseFloat($('thAfrLean').value) || oldTh.afrLean,
+      afrRich: parseFloat($('thAfrRich').value) || oldTh.afrRich,
+      knockWarn: parseFloat($('thKnockW').value) || oldTh.knockWarn,
+      knockDanger: parseFloat($('thKnockD').value) || oldTh.knockDanger,
+      dutyWarn: parseFloat($('thDutyW').value) || oldTh.dutyWarn,
+      dutyDanger: parseFloat($('thDutyD').value) || oldTh.dutyDanger,
+      batteryLow: parseFloat($('thBatL').value) || oldTh.batteryLow,
+      batteryHigh: parseFloat($('thBatH').value) || oldTh.batteryHigh,
+    },
+  };
   saveConfig(cfg);
-  setState({ ENGINE_CONFIG: cfg, injectorSize: inj, fuelPressure: press });
-  showToast('Настройки сохранены');
+  const newState = { ...state, ENGINE_CONFIG: cfg };
+  const events = recalcEvents(newState);
+  setState({
+    ENGINE_CONFIG: cfg,
+    injectorSize: cfg.injectorSize,
+    fuelPressure: cfg.fuelPressure,
+    events,
+  });
+  showToast('Настройки и пороги сохранены');
   $('emCloseBtn').click();
 };
 
