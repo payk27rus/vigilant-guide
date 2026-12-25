@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const CH = {
   PICK_FILE: 'pick-file',
@@ -21,6 +21,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveCsv: (content, defaultName) =>
     ipcRenderer.invoke(CH.SAVE_CSV, { content, defaultName }),
   readWorkerSource: () => ipcRenderer.invoke(CH.READ_WORKER_SOURCE),
+
+  getPathForFile: (file) => {
+    try {
+      if (webUtils && typeof webUtils.getPathForFile === 'function') {
+        return webUtils.getPathForFile(file) || '';
+      }
+    } catch {}
+    return (file && file.path) ? file.path : '';
+  },
 
   onTriggerOpen: (cb) => {
     const listener = () => cb();
