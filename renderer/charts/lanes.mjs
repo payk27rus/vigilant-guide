@@ -1,4 +1,5 @@
-import { xForIndex, interpolateValue } from './viewport.mjs';
+import { xForIndex, interpolateValue, findFloatIndexForTimeIn } from './viewport.mjs';
+import { interpolateTimeAt } from '../core/compare.mjs';
 
 function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -11,8 +12,8 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function decideDigits(s) {
-  const span = s.max - s.min;
+function decideDigits(min, max) {
+  const span = max - min;
   return span < 3 ? 2 : span < 50 ? 1 : 0;
 }
 
@@ -60,10 +61,47 @@ function drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB)
   draw(cursorB, '#7ee787', 'B');
 }
 
+function drawCompareLine(ctx, sB, timeA, timeB, N_A, N_B, w, pad, panOffset, zoomFactor, yForB, clip) {
+  if (!sB || !sB.indices || !sB.indices.length || !timeA || !timeB) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(clip.x, clip.y, clip.w, clip.h);
+  ctx.clip();
+
+  ctx.setLineDash([4, 3]);
+  ctx.strokeStyle = sB.color;
+  ctx.globalAlpha = 0.85;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+
+  let started = false;
+  const tStart = timeA[0];
+  const tEnd = timeA[N_A - 1];
+
+  for (let j = 0; j < sB.indices.length; j++) {
+    const iB = sB.indices[j];
+    const vB = sB.values[iB];
+    if (!Number.isFinite(vB)) { started = false; continue; }
+    const tB = timeB[iB];
+    if (!Number.isFinite(tB) || tB < tStart || tB > tEnd) { started = false; continue; }
+    const fIdxA = findFloatIndexForTimeIn(timeA, N_A, tB);
+    const x = xForIndex(fIdxA, N_A, w, pad, panOffset, zoomFactor);
+    const y = yForB(vB);
+    if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
 export function renderLanes(ctx, opts) {
   const {
-    w, h, pad, N, currentFloatIndex, panOffset, zoomFactor, series,
+    w, h, pad, N,
+    currentFloatIndex, panOffset, zoomFactor,
+    series,
     cursorA = null, cursorB = null, events = [],
+    compare = null,
   } = opts;
 
   const usableW = w - pad.left - pad.right;
@@ -87,12 +125,19 @@ export function renderLanes(ctx, opts) {
   const actualGap = count > 1 ? (usableH - laneH * count) / (count - 1) : 0;
 
   const cursorPx = xForIndex(currentFloatIndex, N, w, pad, panOffset, zoomFactor);
+  const curTimeA = interpolateTimeAt(compare?.timeA, N, currentFloatIndex);
 
   visible.forEach((s, idx) => {
     const y0 = pad.top + idx * (laneH + actualGap);
     const x0 = pad.left;
-    const curVal = interpolateValue(s.values, currentFloatIndex, N);
 
+    const cmp = (compare && s.compareSeries) ? s.compareSeries : null;
+    const mode = compare?.mode || 'overlay';
+
+    const combinedMin = cmp ? Math.min(s.min, cmp.min) : s.min;
+    const combinedMax = cmp ? Math.max(s.max, cmp.max) : s.max;
+
+    // Фон полосы
     ctx.fillStyle = 'rgba(14, 18, 24, 0.88)';
     roundRectPath(ctx, x0, y0, usableW, laneH, 5);
     ctx.fill();
@@ -101,52 +146,154 @@ export function renderLanes(ctx, opts) {
     roundRectPath(ctx, x0 + 0.5, y0 + 0.5, usableW - 1, laneH - 1, 5);
     ctx.stroke();
 
-    const rawSpan = (s.max - s.min) || 1;
-    const vMin = s.min - rawSpan * 0.08;
-    const vMax = s.max + rawSpan * 0.08;
-    const vSpan = (vMax - vMin) || 1;
     const innerTop = y0 + 3;
     const innerH = Math.max(6, laneH - 6);
-    const yForVal = v => innerTop + innerH * (1 - (v - vMin) / vSpan);
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x0 + 1, y0 + 1, usableW - 2, laneH - 2);
-    ctx.clip();
-
-    ctx.beginPath();
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = 1.4;
-    let started = false;
-    const indices = s.indices || [];
-    for (let j = 0; j < indices.length; j++) {
-      const i = indices[j];
-      const v = s.values[i];
-      if (!Number.isFinite(v)) { started = false; continue; }
-      const x = xForIndex(i, N, w, pad, panOffset, zoomFactor);
-      const y = yForVal(v);
-      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    const curValA = interpolateValue(s.values, currentFloatIndex, N);
+    let curValB = null;
+    if (cmp && compare?.timeB && compare?.N_B > 0) {
+      const fB = findFloatIndexForTimeIn(compare.timeB, compare.N_B, curTimeA);
+      curValB = interpolateValue(cmp.values, fB, compare.N_B);
     }
-    ctx.stroke();
 
-    if (curVal !== null) {
-      const py = yForVal(curVal);
-      ctx.beginPath();
-      ctx.fillStyle = s.color;
-      ctx.arc(cursorPx, py, 3.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.strokeStyle = '#fff';
+    const digits = decideDigits(combinedMin, combinedMax);
+
+    if (cmp && mode === 'split') {
+      // Раздельные поддорожки: A сверху, B снизу, общая шкала combinedMin..combinedMax
+      const aH = Math.max(6, Math.floor(innerH * 0.52));
+      const bH = Math.max(4, innerH - aH - 2);
+      const aTop = innerTop;
+      const bTop = innerTop + aH + 2;
+
+      const span = (combinedMax - combinedMin) || 1;
+      const yForA = v => aTop + aH * (1 - (v - combinedMin) / span);
+      const yForB = v => bTop + bH * (1 - (v - combinedMin) / span);
+
+      // Разделитель
+      ctx.strokeStyle = 'rgba(255,255,255,0.07)';
       ctx.lineWidth = 1;
-      ctx.arc(cursorPx, py, 3.5, 0, Math.PI * 2);
+      ctx.beginPath();
+      ctx.moveTo(x0 + 2, innerTop + aH + 1);
+      ctx.lineTo(x0 + usableW - 2, innerTop + aH + 1);
       ctx.stroke();
-    }
-    ctx.restore();
 
+      // Линия A
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0 + 1, y0 + 1, usableW - 2, laneH - 2);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 1.3;
+      let startedA = false;
+      const indicesA = s.indices || [];
+      for (let j = 0; j < indicesA.length; j++) {
+        const i = indicesA[j];
+        const v = s.values[i];
+        if (!Number.isFinite(v)) { startedA = false; continue; }
+        const x = xForIndex(i, N, w, pad, panOffset, zoomFactor);
+        const y = yForA(v);
+        if (!startedA) { ctx.moveTo(x, y); startedA = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      if (curValA !== null) {
+        const py = yForA(curValA);
+        ctx.beginPath();
+        ctx.fillStyle = s.color;
+        ctx.arc(cursorPx, py, 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Линия B
+      drawCompareLine(
+        cmp, compare.timeA, compare.timeB, N, compare.N_B,
+        w, pad, panOffset, zoomFactor, yForB,
+        { x: x0 + 1, y: y0 + 1, w: usableW - 2, h: laneH - 2 }
+      );
+
+      if (curValB !== null && Number.isFinite(curValB)) {
+        const pyB = yForB(curValB);
+        ctx.beginPath();
+        ctx.fillStyle = 'rgba(10,12,16,0.8)';
+        ctx.arc(cursorPx, pyB, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#4ec9ff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    } else {
+      // Наложение (overlay) или без сравнения
+      const rawSpan = (combinedMax - combinedMin) || 1;
+      const vMin = combinedMin - rawSpan * 0.08;
+      const vMax = combinedMax + rawSpan * 0.08;
+      const vSpan = (vMax - vMin) || 1;
+      const yForVal = v => innerTop + innerH * (1 - (v - vMin) / vSpan);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(x0 + 1, y0 + 1, usableW - 2, laneH - 2);
+      ctx.clip();
+
+      // A solid
+      ctx.beginPath();
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 1.4;
+      let started = false;
+      const indices = s.indices || [];
+      for (let j = 0; j < indices.length; j++) {
+        const i = indices[j];
+        const v = s.values[i];
+        if (!Number.isFinite(v)) { started = false; continue; }
+        const x = xForIndex(i, N, w, pad, panOffset, zoomFactor);
+        const y = yForVal(v);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      if (curValA !== null) {
+        const py = yForVal(curValA);
+        ctx.beginPath();
+        ctx.fillStyle = s.color;
+        ctx.arc(cursorPx, py, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1;
+        ctx.arc(cursorPx, py, 3.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // B dashed overlay
+      if (cmp && mode === 'overlay') {
+        drawCompareLine(
+          cmp, compare.timeA, compare.timeB, N, compare.N_B,
+          w, pad, panOffset, zoomFactor, yForVal,
+          { x: x0 + 1, y: y0 + 1, w: usableW - 2, h: laneH - 2 }
+        );
+        if (curValB !== null && Number.isFinite(curValB)) {
+          const pyB = yForVal(curValB);
+          ctx.beginPath();
+          ctx.fillStyle = 'rgba(10,12,16,0.8)';
+          ctx.arc(cursorPx, pyB, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#4ec9ff';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Подпись
     const showPill = laneH >= 26;
-    const digits = decideDigits(s);
-    const valueText = curVal !== null ? `${fmt(curVal, digits)}${s.unit ? ' ' + s.unit : ''}` : '—';
-    const labelText = `${s.name}: ${valueText}`;
+    const valTextA = curValA !== null ? `${fmt(curValA, digits)}${s.unit ? ' ' + s.unit : ''}` : '—';
+    let labelText = `${s.name}: ${valTextA}`;
+    if (cmp && laneH >= 32) {
+      const valTextB = curValB !== null ? fmt(curValB, digits) : '—';
+      labelText = `${s.name}: ${fmt(curValA, digits)} / B:${valTextB}`;
+    }
 
     ctx.font = `${laneH < 30 ? 10 : 11}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
     ctx.textBaseline = 'middle';
@@ -176,7 +323,7 @@ export function renderLanes(ctx, opts) {
       ctx.textAlign = 'right';
       ctx.fillStyle = 'rgba(139,148,158,0.65)';
       ctx.font = '9.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-      ctx.fillText(`max ${fmt(s.max, digits)}`, x0 + usableW - 6, y0 + 12);
+      ctx.fillText(`max ${fmt(combinedMax, digits)}`, x0 + usableW - 6, y0 + 12);
     }
   });
 
