@@ -1,7 +1,5 @@
-// Отрисовка приборной панели (аналоговые стрелочные приборы) на canvas.
-// Чистые функции: не знают о DOM и глобальном состоянии.
-
 import { interpolateValue } from './viewport.mjs';
+import { DEFAULT_THRESHOLDS } from '../core/config.mjs';
 
 /* ===== ХЕЛПЕРЫ ШКАЛЫ ===== */
 
@@ -27,8 +25,6 @@ export function niceScale(rawMin, rawMax, targetTicks = 5) {
     else { mx = mn + Math.abs(mn) * 0.2; mn = mn - Math.abs(mn) * 0.1; }
   }
   if (mx < mn) { const t = mn; mn = mx; mx = t; }
-
-  // Если минимум недалеко от нуля и значения не отрицательные — начинаем с 0
   if (mn >= 0 && mn < (mx - mn) * 0.25) mn = 0;
 
   const span = mx - mn;
@@ -57,6 +53,7 @@ export function decideGaugeDigits(step, span) {
 const ZONE_GREEN = 'rgba(46, 204, 113, 0.38)';
 const ZONE_YELLOW = 'rgba(255, 193, 7, 0.42)';
 const ZONE_RED = 'rgba(231, 76, 60, 0.52)';
+const ATM_KPA = 101.325;
 
 function clampZone(from, to, min, max) {
   const a = Math.max(min, from);
@@ -64,11 +61,11 @@ function clampZone(from, to, min, max) {
   return b > a ? [a, b] : null;
 }
 
-export function getGaugeZones(name, unit, min, max) {
+export function getGaugeZones(name, unit, min, max, thresholds = {}) {
+  const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const zones = [];
   const u = (unit || '').toLowerCase();
   const n = name || '';
-  const span = max - min;
 
   const push = (from, to, color) => {
     const z = clampZone(from, to, min, max);
@@ -77,7 +74,9 @@ export function getGaugeZones(name, unit, min, max) {
 
   if (/rpm|оборот/i.test(n)) {
     if (max >= 3500) {
-      const redline = max >= 7000 ? 6500 : max * 0.9;
+      const redline = t.rpmRedline > 0
+        ? t.rpmRedline
+        : (max >= 7000 ? 6500 : max * 0.9);
       const warnLine = redline * 0.86;
       push(warnLine, redline, ZONE_YELLOW);
       push(redline, max, ZONE_RED);
@@ -87,8 +86,8 @@ export function getGaugeZones(name, unit, min, max) {
 
   if (/coolant/i.test(n) || (/temp/i.test(n) && /coolant|охлажд/i.test(n))) {
     const isF = /°?\s*f\b|fahrenheit/i.test(u);
-    const warn = isF ? 203 : 95;
-    const danger = isF ? 221 : 105;
+    const warn = isF ? t.coolantWarn * 9 / 5 + 32 : t.coolantWarn;
+    const danger = isF ? t.coolantDanger * 9 / 5 + 32 : t.coolantDanger;
     push(isF ? 140 : 60, warn, ZONE_GREEN);
     push(warn, danger, ZONE_YELLOW);
     push(danger, max, ZONE_RED);
@@ -96,31 +95,29 @@ export function getGaugeZones(name, unit, min, max) {
   }
 
   if (/knock/i.test(n)) {
-    push(0, 0.5, ZONE_GREEN);
-    push(0.5, 2, ZONE_YELLOW);
-    push(2, max, ZONE_RED);
+    push(0, t.knockWarn, ZONE_GREEN);
+    push(t.knockWarn, t.knockDanger, ZONE_YELLOW);
+    push(t.knockDanger, max, ZONE_RED);
     return zones;
   }
 
   if (/duty/i.test(n)) {
-    push(0, 80, ZONE_GREEN);
-    push(80, 90, ZONE_YELLOW);
-    push(90, max, ZONE_RED);
+    push(0, t.dutyWarn, ZONE_GREEN);
+    push(t.dutyWarn, t.dutyDanger, ZONE_YELLOW);
+    push(t.dutyDanger, max, ZONE_RED);
     return zones;
   }
 
   if (/afr|wideband|lambda/i.test(n)) {
     if (max <= 2.5) {
-      // lambda
       push(0.85, 1.0, ZONE_GREEN);
       push(1.03, 1.15, ZONE_YELLOW);
       push(1.15, max, ZONE_RED);
     } else {
-      // AFR бензин
       push(10.5, 14.7, ZONE_GREEN);
-      push(15.0, 16.5, ZONE_YELLOW);
-      push(16.5, max, ZONE_RED);
-      if (min < 10) push(min, 10, ZONE_YELLOW);
+      push(15.0, t.afrLean, ZONE_YELLOW);
+      push(t.afrLean, max, ZONE_RED);
+      if (min < t.afrRich) push(min, t.afrRich, ZONE_YELLOW);
     }
     return zones;
   }
@@ -128,15 +125,23 @@ export function getGaugeZones(name, unit, min, max) {
   if (/\bmap\b|boost|наддув|давлен/i.test(n)) {
     const isPsi = /psi/i.test(u) || (max > 5 && max < 45);
     const isBar = /bar|бар/i.test(u) || (max > 0.5 && max < 3.5);
+    const isBoost = /boost|наддув/i.test(n);
+    const absAdd = isBoost ? 0 : ATM_KPA;
+
+    let warn = t.boostOverWarn + absAdd;
+    let danger = t.boostOverDanger + absAdd;
+
     if (isPsi) {
-      push(26, 32, ZONE_YELLOW);
-      push(32, max, ZONE_RED);
+      warn /= 6.89476;
+      danger /= 6.89476;
     } else if (isBar) {
-      push(1.8, 2.2, ZONE_YELLOW);
-      push(2.2, max, ZONE_RED);
-    } else if (max > 135) {
-      push(180, 220, ZONE_YELLOW);
-      push(220, max, ZONE_RED);
+      warn /= 100;
+      danger /= 100;
+    }
+
+    if (danger > min && warn < max) {
+      push(warn, danger, ZONE_YELLOW);
+      push(danger, max, ZONE_RED);
     }
     return zones;
   }
@@ -177,8 +182,7 @@ function chooseGrid(count, w, h) {
   return { cols, rows: Math.ceil(count / cols) };
 }
 
-function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
-  // Карточка
+function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   ctx.fillStyle = '#0e1218';
   roundRectPath(ctx, x + 4, y + 4, cw - 8, ch - 8, 8);
   ctx.fill();
@@ -192,7 +196,6 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
   const cy = y + ch * 0.54;
   const R = Math.max(28, Math.min(cw * 0.37, ch * 0.34, 130));
 
-  // Заголовок: цветная точка + имя канала
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.font = `600 ${R < 42 ? 10 : 11.5}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
@@ -206,7 +209,6 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
   ctx.fillStyle = '#c9d1d9';
   ctx.fillText(s.name, dotX + 9, titleY, cw - 30);
 
-  // Шкала
   const { min, max, step } = niceScale(s.min, s.max, 5);
   const span = max - min || 1;
   const startA = Math.PI * 0.75;
@@ -214,7 +216,6 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
   const sweep = endA - startA;
   const angleFor = v => startA + ((Math.max(min, Math.min(max, v)) - min) / span) * sweep;
 
-  // Фоновая дуга
   const arcR = R * 0.82;
   ctx.lineCap = 'round';
   ctx.strokeStyle = 'rgba(255,255,255,0.08)';
@@ -223,8 +224,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
   ctx.arc(cx, cy, arcR, startA, endA);
   ctx.stroke();
 
-  // Цветовые зоны
-  const zones = getGaugeZones(s.name, s.unit, min, max);
+  const zones = getGaugeZones(s.name, s.unit, min, max, thresholds);
   for (const z of zones) {
     const a0 = angleFor(z.from);
     const a1 = angleFor(z.to);
@@ -236,7 +236,6 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
     ctx.stroke();
   }
 
-  // Деления
   const tickCount = Math.round((max - min) / step);
   const minorStep = step / 2;
   const showLabels = R >= 40 && tickCount <= 12;
@@ -273,7 +272,6 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
     }
   }
 
-  // Peak-hold метка (максимум лога)
   if (isFinite(s.max) && s.max > min && s.max <= max + span * 0.01) {
     const pa = angleFor(s.max);
     const pr = arcR + Math.max(5, R * 0.1);
@@ -285,12 +283,10 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
     ctx.fill();
   }
 
-  // Текущее значение
   const curVal = interpolateValue(s.values, currentFloatIndex, N);
   const valDigits = decideGaugeDigits(step, span);
   const hasVal = curVal !== null && isFinite(curVal);
 
-  // Стрелка
   if (hasVal) {
     const ang = angleFor(curVal);
     const cos = Math.cos(ang), sin = Math.sin(ang);
@@ -307,7 +303,6 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
     ctx.fill();
   }
 
-  // Ступица
   ctx.fillStyle = '#1b222c';
   ctx.beginPath();
   ctx.arc(cx, cy, Math.max(6, R * 0.11), 0, Math.PI * 2);
@@ -321,7 +316,6 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
   ctx.arc(cx, cy, Math.max(2.2, R * 0.045), 0, Math.PI * 2);
   ctx.fill();
 
-  // Цифровое значение в нижнем разрыве дуги
   const valY = cy + R * 0.62;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -337,7 +331,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex) {
 }
 
 export function renderGauges(ctx, opts) {
-  const { w, h, N, currentFloatIndex, series } = opts;
+  const { w, h, N, currentFloatIndex, series, thresholds } = opts;
   const pad = 10;
 
   if (!series || series.length === 0) {
@@ -361,7 +355,7 @@ export function renderGauges(ctx, opts) {
     const row = Math.floor(idx / cols);
     const x = pad + col * cellW;
     const y = pad + row * cellH;
-    drawGauge(ctx, x, y, cellW, cellH, s, N, currentFloatIndex);
+    drawGauge(ctx, x, y, cellW, cellH, s, N, currentFloatIndex, thresholds);
   });
 
   if (series.length > MAX_GAUGES) {
