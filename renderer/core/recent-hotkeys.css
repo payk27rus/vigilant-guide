@@ -1,0 +1,135 @@
+.recent-popover {
+  position: fixed;
+  z-index: 130;
+  width: 340px;
+  max-height: 360px;
+  display: none;
+  flex-direction: column;
+  background: #0f141b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+  padding: 8px;
+  box-sizing: border-box;
+}
+
+.recent-popover.open {
+  display: flex;
+}
+
+.recent-popover-hdr {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  padding: 2px 2px 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.recent-list {
+  overflow-y: auto;
+  max-height: 300px;
+}
+
+.recent-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  width: 100%;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+  box-sizing: border-box;
+}
+
+.recent-item:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.recent-name {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.recent-path {
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.recent-time {
+  font-size: 9.5px;
+  color: #6e7681;
+}
+
+.recent-empty {
+  font-size: 11px;
+  color: var(--text-dim);
+  padding: 6px 4px;
+}
+
+.empty-recent {
+  margin-top: 14px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.empty-recent-title {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.empty-recent .recent-item {
+  background: rgba(14, 18, 24, 0.75);
+}
+
+#hotkeysModal {
+  width: min(560px, 92vw);
+}
+
+.hk-body {
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hk-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.hk-keys {
+  font-family: var(--mono);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.hk-desc {
+  color: var(--text-dim);
+  text-align: right;
+}
