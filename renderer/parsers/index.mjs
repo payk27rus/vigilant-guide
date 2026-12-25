@@ -1,8 +1,9 @@
 import { parseMLG } from './mlg.mjs';
 import { parseCSV } from './csv.mjs';
+import { parseMSL } from './msl.mjs';
 import { toFloat32, toFloat64 } from './typed.mjs';
 
-export { parseMLG, parseCSV };
+export { parseMLG, parseCSV, parseMSL };
 
 export async function parseFile(file) {
   const ext = file.name.split('.').pop().toLowerCase();
@@ -13,6 +14,9 @@ export async function parseFile(file) {
 
     case 'csv':
       return parseCSV(await file.text());
+
+    case 'msl':
+      return parseMSL(await file.text());
 
     case 'json': {
       const parsed = JSON.parse(await file.text());
