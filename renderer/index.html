@@ -20,21 +20,28 @@
   <div class="scrub-row">
     <button class="play-btn" id="loadBtn" title="Загрузить лог">📁</button>
     <input type="file" id="fileInput" accept=".mlg,.csv,.json" style="display:none;">
+
     <button class="play-btn" id="loadMsqBtn" title="Загрузить проект MS3 (.msq)">📦 MSQ</button>
+    <input type="file" id="msqInput" accept=".msq" style="display:none;">
+
     <button class="play-btn" id="loadCompareBtn" title="Загрузить лог B для сравнения (или Shift+Drop)">⇄ B</button>
     <input type="file" id="compareFileInput" accept=".mlg,.csv,.json" style="display:none;">
     <button class="play-btn compare-mode-btn" id="compareModeBtn" title="Режим сравнения" style="display:none;">Нал</button>
     <button class="play-btn" id="clearCompareBtn" title="Убрать лог B" style="display:none;">✕B</button>
-    <input type="file" id="msqInput" accept=".msq" style="display:none;">
+
     <button class="play-btn" id="prevBtn" title="Шаг назад">⏮</button>
     <button class="play-btn" id="playBtn" title="Пауза/Воспроизведение">▶</button>
     <button class="play-btn" id="nextBtn" title="Шаг вперёд">⏭</button>
     <button class="play-btn" id="loopBtn" title="Цикл">🔁</button>
+
     <div class="time-readout"><span id="curTime">0.0000s</span> <span class="total">/ <span id="totalTime">0.0000s</span></span></div>
+
     <button class="play-btn ab-btn" id="setABtn" title="Курсор A (клавиша A)">A</button>
     <button class="play-btn ab-btn" id="setBBtn" title="Курсор B (клавиша B)">B</button>
     <button class="play-btn ab-btn" id="clearABBtn" title="Сбросить A/B (клавиша C)">✕</button>
+
     <input type="range" id="scrubber" min="0" max="0" step="any" value="0">
+
     <select class="speed-select" id="speedSelect">
       <option value="0.0001">0.0001×</option>
       <option value="0.001">0.001×</option>
@@ -46,8 +53,10 @@
       <option value="12.5">12.5×</option>
       <option value="30">30×</option>
     </select>
+
     <div class="speed-select" id="zoomIndicator" style="cursor:default;min-width:64px;text-align:center;">1.0×</div>
     <button class="play-btn" id="exportBtn" title="Сохранить PNG">📷</button>
+    <button class="play-btn" id="exportCsvBtn" title="Экспорт активных каналов в CSV">📄 CSV</button>
     <button class="play-btn" id="aiBtn" title="ИИ Анализ" style="color:#4ec9ff; border-color:#4ec9ff;">✨ AI</button>
     <button class="play-btn" id="menuBtn" title="Меню настроек" style="background:#1c1508; color:#ffb020; border-color:#7a5a1e;">☰ Меню</button>
   </div>
@@ -57,27 +66,37 @@
 <div class="em-modal" id="engineModal">
   <div class="em-hdr">
     <div class="em-title"><span class="dot"></span>Настройки</div>
-    <div class="em-btns"><button class="em-icon-btn" id="emCloseBtn" title="Закрыть">✕</button></div>
+    <div class="em-btns">
+      <button class="em-icon-btn" id="emCloseBtn" title="Закрыть">✕</button>
+    </div>
   </div>
   <div class="em-body" id="emBody"></div>
   <div class="em-footer">
-    <div class="em-hint">Настройки двигателя.</div>
+    <div class="em-hint">Настройки двигателя и порогов.</div>
     <button class="em-save" id="emSaveBtn">Применить</button>
   </div>
 </div>
 
 <div class="ai-modal" id="aiModal">
-  <div class="ai-hdr"><span>✨ ИИ-Анализ</span><button class="em-icon-btn" id="aiCloseBtn">✕</button></div>
+  <div class="ai-hdr">
+    <span>✨ ИИ-Анализ</span>
+    <button class="em-icon-btn" id="aiCloseBtn">✕</button>
+  </div>
   <div class="ai-body">
     <div style="font-size:12px;color:var(--text-dim);">Скопируйте этот промпт в ChatGPT / DeepSeek:</div>
     <textarea id="aiPrompt" readonly></textarea>
   </div>
-  <div class="ai-footer"><button class="ai-btn" id="aiCopyBtn">Скопировать промпт</button></div>
+  <div class="ai-footer">
+    <button class="ai-btn" id="aiCopyBtn">Скопировать промпт</button>
+  </div>
 </div>
 
 <div class="layout">
   <div class="params">
     <div class="params-search"><input type="text" id="searchBox" placeholder="поиск параметров…"></div>
+    <div class="params-tools">
+      <button class="mini-btn" id="exportVirtualBtn" title="Экспорт виртуальных каналов (Boost, AFRError, InjDutyCalc) в CSV">V-CSV</button>
+    </div>
     <div class="params-list" id="paramsList"></div>
   </div>
 
@@ -116,10 +135,15 @@
       <button class="ro-tab" data-tab="events">События</button>
     </div>
 
-    <div class="ro-pane active" data-pane="values"><div id="readoutsList"></div></div>
+    <div class="ro-pane active" data-pane="values">
+      <div id="readoutsList"></div>
+    </div>
 
     <div class="ro-pane" data-pane="table">
       <div class="tp-section">
+        <div class="table-toolbar">
+          <button class="mini-btn" id="exportTableBtn">Экспорт таблицы CSV</button>
+        </div>
         <div class="tp-config" id="tpConfig"></div>
         <div class="table-layout">
           <div class="y-axis" id="logYAxis"></div>
@@ -155,6 +179,9 @@
     </div>
 
     <div class="ro-pane" data-pane="events">
+      <div class="events-toolbar">
+        <button class="mini-btn" id="exportEventsBtn">Экспорт событий CSV</button>
+      </div>
       <div id="eventsList"></div>
     </div>
   </div>
