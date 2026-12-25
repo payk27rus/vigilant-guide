@@ -67,7 +67,7 @@ ipcMain.handle(CH.PICK_FILE, async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
     properties: ['openFile'],
     filters: [
-      { name: 'Логи', extensions: ['mlg', 'csv', 'json'] },
+      { name: 'Логи', extensions: ['mlg', 'msl', 'csv', 'json'] },
       { name: 'Все файлы', extensions: ['*'] }
     ]
   });
