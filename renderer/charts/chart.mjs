@@ -1,4 +1,4 @@
-import { xForIndex, yForVal, interpolateValue } from './viewport.mjs';
+import { xForIndex, yForVal, interpolateValue, findFloatIndexForTimeIn } from './viewport.mjs';
 
 function drawEvents(ctx, events, w, pad, N, panOffset, zoomFactor) {
   if (!events || !events.length) return;
@@ -49,10 +49,14 @@ export function renderChart(ctx, opts) {
     cursorA = null,
     cursorB = null,
     events = [],
+    compare = null,
   } = opts;
 
   for (const s of series) {
     if (!s.values || !s.indices || s.indices.length === 0) continue;
+    const sMin = (compare && s.compareSeries) ? Math.min(s.min, s.compareSeries.min) : s.min;
+    const sMax = (compare && s.compareSeries) ? Math.max(s.max, s.compareSeries.max) : s.max;
+
     ctx.beginPath();
     ctx.strokeStyle = s.color;
     ctx.lineWidth = lineWidth;
@@ -62,10 +66,37 @@ export function renderChart(ctx, opts) {
       const v = s.values[i];
       if (!Number.isFinite(v)) { started = false; continue; }
       const x = xForIndex(i, N, w, pad, panOffset, zoomFactor);
-      const y = yForVal(v, s.min, s.max, h, pad);
+      const y = yForVal(v, sMin, sMax, h, pad);
       if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
     }
     ctx.stroke();
+
+    if (compare && s.compareSeries && s.compareSeries.indices) {
+      const sB = s.compareSeries;
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = sB.color;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      let startedB = false;
+      const tStart = compare.timeA[0], tEnd = compare.timeA[N - 1];
+      for (let j = 0; j < sB.indices.length; j++) {
+        const iB = sB.indices[j];
+        const vB = sB.values[iB];
+        if (!Number.isFinite(vB)) { startedB = false; continue; }
+        const tB = compare.timeB[iB];
+        if (!Number.isFinite(tB) || tB < tStart || tB > tEnd) { startedB = false; continue; }
+        const fIdxA = findFloatIndexForTimeIn(compare.timeA, N, tB);
+        const x = xForIndex(fIdxA, N, w, pad, panOffset, zoomFactor);
+        const y = yForVal(vB, sMin, sMax, h, pad);
+        if (!startedB) { ctx.moveTo(x, y); startedB = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
   }
 
   drawEvents(ctx, events, w, pad, N, panOffset, zoomFactor);
@@ -85,7 +116,9 @@ export function renderChart(ctx, opts) {
     for (const s of series) {
       const v = interpolateValue(s.values, currentFloatIndex, N);
       if (v === null) continue;
-      const y = yForVal(v, s.min, s.max, h, pad);
+      const sMin = (compare && s.compareSeries) ? Math.min(s.min, s.compareSeries.min) : s.min;
+      const sMax = (compare && s.compareSeries) ? Math.max(s.max, s.compareSeries.max) : s.max;
+      const y = yForVal(v, sMin, sMax, h, pad);
       ctx.beginPath();
       ctx.fillStyle = s.color;
       ctx.arc(px, y, markerRadius, 0, Math.PI * 2);
