@@ -5,6 +5,7 @@ import {
   DEFAULT_PAD,
   decimationBuckets, clampPan, zoomAtCursor,
   sliderFromPan, panFromSlider,
+  interpolateValue, findFloatIndexForTimeIn,
 } from './charts/viewport.mjs';
 import { renderChart } from './charts/chart.mjs';
 import { renderGauges } from './charts/gauge.mjs';
@@ -12,6 +13,10 @@ import { renderLanes } from './charts/lanes.mjs';
 import { loadConfig, saveConfig, DEFAULT_THRESHOLDS } from './core/config.mjs';
 import { buildVirtualChannels } from './core/virtual.mjs';
 import { detectEvents } from './core/events.mjs';
+import {
+  findMatchingSeriesByName,
+  interpolateTimeAt,
+} from './core/compare.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
@@ -30,6 +35,10 @@ const emptyState = $('emptyState'), panSlider = $('panSlider'), panSliderWrap = 
 const zoomIndicator = $('zoomIndicator');
 const zoomControlsEl = document.querySelector('.zoom-controls');
 const viewButtons = document.querySelectorAll('#viewSwitch .view-btn');
+const loadCompareBtn = $('loadCompareBtn');
+const compareFileInput = $('compareFileInput');
+const compareModeBtn = $('compareModeBtn');
+const clearCompareBtn = $('clearCompareBtn');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
@@ -61,19 +70,48 @@ function syncViewButtons(mode) {
 syncViewButtons(getState().viewMode);
 viewButtons.forEach(btn => btn.addEventListener('click', () => setState({ viewMode: btn.dataset.mode })));
 
+function syncCompareUI(state) {
+  if (!loadCompareBtn) return;
+  if (state.compareEnabled && state.compareFileName) {
+    loadCompareBtn.classList.add('on');
+    loadCompareBtn.title = `Лог B: ${state.compareFileName} (клик — сменить; Shift+Drop тоже)`;
+    if (compareModeBtn) {
+      compareModeBtn.style.display = '';
+      compareModeBtn.textContent = state.compareMode === 'split' ? 'Разд' : 'Нал';
+      compareModeBtn.title = state.compareMode === 'split'
+        ? 'Режим сравнения: раздельные поддорожки A/B (клик — наложение)'
+        : 'Режим сравнения: наложение A/B (клик — раздельные поддорожки)';
+      compareModeBtn.classList.toggle('on', true);
+    }
+    if (clearCompareBtn) clearCompareBtn.style.display = '';
+  } else {
+    loadCompareBtn.classList.remove('on');
+    loadCompareBtn.title = 'Загрузить лог B для сравнения (или Shift+Drop)';
+    if (compareModeBtn) compareModeBtn.style.display = 'none';
+    if (clearCompareBtn) clearCompareBtn.style.display = 'none';
+  }
+}
+syncCompareUI(getState());
+
 subscribe((state, changed) => {
   if (changed.includes('viewMode')) syncViewButtons(state.viewMode);
+  if (['compareEnabled', 'compareMode', 'compareFileName'].some(k => changed.includes(k))) {
+    syncCompareUI(state);
+  }
   if (changed.includes('playing')) playBtn.textContent = state.playing ? '⏸' : '▶';
   if (changed.includes('currentFloatIndex')) {
     const N = state.N;
     if (N > 0) {
       scrubber.value = state.currentFloatIndex;
       scrubber.style.setProperty('--scrub-pct', (state.currentFloatIndex / (N - 1) * 100) + '%');
-      curTimeEl.textContent = interpolateTimeAt(state.currentFloatIndex).toFixed(4) + 's';
+      curTimeEl.textContent = interpolateTimeAt(state.DATA.time, state.N, state.currentFloatIndex).toFixed(4) + 's';
     }
   }
-  if (['currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset', 'viewMode', 'cursorA', 'cursorB', 'events', 'ENGINE_CONFIG']
-      .some(k => changed.includes(k))) {
+  if ([
+    'currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset',
+    'viewMode', 'cursorA', 'cursorB', 'events', 'ENGINE_CONFIG',
+    'compareEnabled', 'compareMode', 'DATA_B', 'N_B', 'seriesByKey_B',
+  ].some(k => changed.includes(k))) {
     requestAnimationFrame(drawChart);
   }
 });
@@ -82,14 +120,6 @@ function showToast(text) {
   const el = $('toast'); if (!el) return;
   el.textContent = text; el.classList.add('show');
   clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 3000);
-}
-
-function interpolateTimeAt(fIdx) {
-  const { DATA, N } = getState();
-  if (N === 0) return 0;
-  fIdx = Math.max(0, Math.min(N - 1, fIdx));
-  const i0 = Math.floor(fIdx), i1 = Math.min(N - 1, i0 + 1);
-  return i0 === i1 ? DATA.time[i0] : DATA.time[i0] + (DATA.time[i1] - DATA.time[i0]) * (fIdx - i0);
 }
 
 function findFloatIndexForTime(t) {
@@ -108,11 +138,11 @@ function setFloatIndex(fIdx) {
   setState({ currentFloatIndex: Math.max(0, Math.min(N - 1, fIdx)) });
 }
 
-function getDecimatedIndices(seriesKey, s, N, buckets) {
-  const cached = decimateCache.get(seriesKey);
+function getDecimatedIndices(cacheKey, s, N, buckets) {
+  const cached = decimateCache.get(cacheKey);
   if (cached && cached.buckets === buckets) return cached.indices;
   const indices = decimateIndices(s.values, N, buckets);
-  decimateCache.set(seriesKey, { buckets, indices });
+  decimateCache.set(cacheKey, { buckets, indices });
   return indices;
 }
 
@@ -125,10 +155,25 @@ function maxOfValues(values) {
   return m === -Infinity ? null : m;
 }
 
-function recalcEvents(state = getState()) {
-  if (!state.DATA || state.N === 0) return [];
-  const thresholds = state.ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS;
-  return detectEvents(state.DATA.series, state.DATA.time, thresholds);
+function prepareSeries(data, prefix) {
+  const virtual = buildVirtualChannels(data.series, data.time.length);
+  if (virtual.length) data.series = data.series.concat(virtual);
+
+  const seriesByKey = {};
+  data.series.forEach((s, i) => {
+    if (!s.key) s.key = `${prefix}${i}`;
+    s.color = `hsl(${(i * 137.508) % 360}, 78%, 62%)`;
+    let mn = Infinity, mx = -Infinity;
+    for (let v of s.values) {
+      if (!Number.isFinite(v)) continue;
+      if (v < mn) mn = v;
+      if (v > mx) mx = v;
+    }
+    s.min = mn !== Infinity ? mn : 0;
+    s.max = mx !== -Infinity ? mx : 1;
+    seriesByKey[s.key] = s;
+  });
+  return seriesByKey;
 }
 
 function drawChart() {
@@ -136,6 +181,7 @@ function drawChart() {
   const {
     N, active, seriesByKey, currentFloatIndex, zoomFactor, panOffset,
     viewMode = 'gauges', cursorA, cursorB, events = [], ENGINE_CONFIG,
+    compareEnabled, compareMode, DATA_B, N_B, seriesByKey_B,
   } = state;
 
   const rect = holder.getBoundingClientRect();
@@ -152,23 +198,48 @@ function drawChart() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
+  const buckets = decimationBuckets(w, PAD, zoomFactor);
+  const compareCtx = (compareEnabled && N_B > 0 && DATA_B?.time?.length)
+    ? { timeA: state.DATA.time, timeB: DATA_B.time, N_B, mode: compareMode }
+    : null;
+
   const baseSeries = [];
   for (const key of active) {
     const s = seriesByKey[key];
     if (!s) continue;
-    baseSeries.push({
+    const item = {
       key, name: s.name, unit: s.unit || '',
       color: s.color, values: s.values, min: s.min, max: s.max,
-    });
+    };
+    if (compareCtx) {
+      const sb = findMatchingSeriesByName(seriesByKey_B, s.name);
+      if (sb) {
+        item.compareSeries = {
+          name: sb.name, unit: sb.unit || '', color: sb.color,
+          values: sb.values, min: sb.min, max: sb.max,
+          indices: getDecimatedIndices('B:' + key + ':' + sb.name, sb, N_B, buckets),
+        };
+        item.min = Math.min(item.min, sb.min);
+        item.max = Math.max(item.max, sb.max);
+      }
+    }
+    baseSeries.push(item);
   }
 
   if (viewMode === 'gauges') {
     if (zoomControlsEl) zoomControlsEl.style.display = 'none';
     panSliderWrap.style.display = 'none';
     if (N > 0) {
+      const tCur = interpolateTimeAt(state.DATA.time, N, currentFloatIndex);
+      const gaugeSeries = baseSeries.map(item => {
+        if (!item.compareSeries || !compareCtx) return item;
+        const fB = findFloatIndexForTimeIn(DATA_B.time, N_B, tCur);
+        const bVal = interpolateValue(item.compareSeries.values, fB, N_B);
+        return { ...item, compareValue: bVal };
+      });
       renderGauges(ctx, {
         w, h, N, currentFloatIndex,
-        series: baseSeries,
+        series: gaugeSeries,
         thresholds: ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS,
       });
     }
@@ -181,7 +252,6 @@ function drawChart() {
   if (zoomFactor <= 1) panSliderWrap.style.display = 'none';
   else { panSliderWrap.style.display = 'flex'; panSlider.value = sliderFromPan(clampedPan, w, PAD, zoomFactor); }
 
-  const buckets = decimationBuckets(w, PAD, zoomFactor);
   const seriesForRender = baseSeries.map(s => ({
     ...s,
     indices: getDecimatedIndices(s.key, s, N, buckets),
@@ -191,6 +261,7 @@ function drawChart() {
     renderLanes(ctx, {
       w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
       series: seriesForRender, cursorA, cursorB, events,
+      compare: compareCtx,
     });
     return;
   }
@@ -198,6 +269,7 @@ function drawChart() {
   renderChart(ctx, {
     w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
     series: seriesForRender, cursorA, cursorB, events,
+    compare: compareCtx,
   });
 }
 
@@ -213,24 +285,7 @@ async function handleFileLoad(file) {
 
     if (!data.time || data.time.length === 0) throw new Error('Файл не содержит данных');
 
-    const Nparsed = data.time.length;
-    const virtual = buildVirtualChannels(data.series, Nparsed);
-    if (virtual.length) data.series = data.series.concat(virtual);
-
-    const seriesByKey = {};
-    data.series.forEach((s, i) => {
-      s.color = `hsl(${(i * 137.508) % 360}, 78%, 62%)`;
-      let mn = Infinity, mx = -Infinity;
-      for (let v of s.values) {
-        if (!Number.isFinite(v)) continue;
-        if (v < mn) mn = v;
-        if (v > mx) mx = v;
-      }
-      s.min = mn !== Infinity ? mn : 0;
-      s.max = mx !== -Infinity ? mx : 1;
-      seriesByKey[s.key] = s;
-    });
-
+    const seriesByKey = prepareSeries(data, 'p');
     const active = new Set();
     ['RPM', 'MAP', 'AFR'].forEach(n => { const s = data.series.find(x => x.name === n); if (s) active.add(s.key); });
     if (active.size === 0) {
@@ -262,6 +317,67 @@ async function handleFileLoad(file) {
     alert('Ошибка: ' + e.message);
   }
 }
+
+async function handleCompareFileLoad(file) {
+  if (!file) return;
+  try {
+    const dataB = await parseFile(file);
+    if (!dataB.time || dataB.time.length === 0) throw new Error('Файл B не содержит данных');
+
+    const seriesByKey_B = prepareSeries(dataB, 'b');
+    decimateCache.clear();
+
+    setState({
+      DATA_B: dataB,
+      N_B: dataB.time.length,
+      seriesByKey_B,
+      compareFileName: file.name,
+      compareEnabled: true,
+    });
+    showToast('Лог B загружен: ' + file.name);
+  } catch (e) {
+    console.error(e);
+    alert('Ошибка загрузки лога B: ' + e.message);
+  }
+}
+
+function clearCompare() {
+  decimateCache.clear();
+  setState({
+    compareEnabled: false,
+    compareMode: 'overlay',
+    compareFileName: '',
+    DATA_B: { time: [], series: [] },
+    N_B: 0,
+    seriesByKey_B: {},
+  });
+  showToast('Сравнение выключено');
+}
+
+async function openCompareDialog() {
+  if (window.electronAPI && window.electronAPI.isElectron) {
+    try {
+      const filePath = await window.electronAPI.pickFile();
+      if (!filePath) return;
+      const f = await window.electronAPI.readFile(filePath);
+      if (f && f.error) { alert('Ошибка чтения: ' + f.error); return; }
+      if (f && f.buffer) handleCompareFileLoad(new File([f.buffer], f.name));
+    } catch (e) { alert('Ошибка диалога: ' + e.message); }
+  } else if (compareFileInput) {
+    compareFileInput.click();
+  }
+}
+
+if (loadCompareBtn) loadCompareBtn.onclick = openCompareDialog;
+if (compareFileInput) compareFileInput.onchange = (e) => {
+  if (e.target.files.length > 0) handleCompareFileLoad(e.target.files[0]);
+  e.target.value = '';
+};
+if (compareModeBtn) compareModeBtn.onclick = () => {
+  const next = getState().compareMode === 'split' ? 'overlay' : 'split';
+  setState({ compareMode: next });
+};
+if (clearCompareBtn) clearCompareBtn.onclick = clearCompare;
 
 async function loadMsqFromText(text) {
   try {
@@ -335,7 +451,7 @@ function playTick(ts) {
   if (lastFrameTime === null) lastFrameTime = ts;
   const dt = Math.min(1.0, (ts - lastFrameTime) / 1000); lastFrameTime = ts;
   const speed = parseFloat(speedSelect.value) || 1;
-  const targetT = interpolateTimeAt(state.currentFloatIndex) + dt * speed;
+  const targetT = interpolateTimeAt(state.DATA.time, state.N, state.currentFloatIndex) + dt * speed;
   if (targetT >= state.DATA.time[state.N - 1]) {
     if (state.loopPlayback) { setFloatIndex(0); playRAF = requestAnimationFrame(playTick); return; }
     setFloatIndex(state.N - 1); stopPlaying(); return;
@@ -404,6 +520,7 @@ window.addEventListener('drop', (e) => {
   const f = e.dataTransfer.files[0];
   if (!f) return;
   if (f.name.endsWith('.msq')) f.text().then(loadMsqFromText);
+  else if (e.shiftKey) handleCompareFileLoad(f);
   else handleFileLoad(f);
 });
 
@@ -525,8 +642,7 @@ $('emSaveBtn').onclick = () => {
     },
   };
   saveConfig(cfg);
-  const newState = { ...state, ENGINE_CONFIG: cfg };
-  const events = recalcEvents(newState);
+  const events = detectEvents(state.DATA.series, state.DATA.time, cfg.thresholds);
   setState({
     ENGINE_CONFIG: cfg,
     injectorSize: cfg.injectorSize,
