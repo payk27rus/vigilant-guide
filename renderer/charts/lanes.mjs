@@ -22,12 +22,24 @@ function fmt(v, digits) {
   return v.toFixed(digits);
 }
 
-function drawEvents(ctx, events, w, pad, N, panOffset, zoomFactor) {
+function drawEvents(ctx, events, w, h, pad, N, panOffset, zoomFactor) {
   if (!events || !events.length) return;
   for (const ev of events) {
     const x = xForIndex(ev.index, N, w, pad, panOffset, zoomFactor);
     if (x < pad.left - 6 || x > w - pad.right + 6) continue;
     const color = ev.severity === 'high' ? '#ff6b6b' : ev.severity === 'medium' ? '#ffb020' : '#4ec9ff';
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.18;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([2, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.top);
+    ctx.lineTo(x, h - pad.bottom);
+    ctx.stroke();
+    ctx.restore();
+
     ctx.fillStyle = color;
     ctx.beginPath();
     ctx.moveTo(x - 4, pad.top);
@@ -44,7 +56,7 @@ function drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB)
     const x = xForIndex(c, N, w, pad, panOffset, zoomFactor);
     if (x < pad.left || x > w - pad.right) return;
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.2;
     ctx.setLineDash([6, 3]);
     ctx.beginPath();
     ctx.moveTo(x, pad.top);
@@ -137,7 +149,6 @@ export function renderLanes(ctx, opts) {
     const combinedMin = cmp ? Math.min(s.min, cmp.min) : s.min;
     const combinedMax = cmp ? Math.max(s.max, cmp.max) : s.max;
 
-    // Фон полосы
     ctx.fillStyle = 'rgba(14, 18, 24, 0.88)';
     roundRectPath(ctx, x0, y0, usableW, laneH, 5);
     ctx.fill();
@@ -159,7 +170,6 @@ export function renderLanes(ctx, opts) {
     const digits = decideDigits(combinedMin, combinedMax);
 
     if (cmp && mode === 'split') {
-      // Раздельные поддорожки: A сверху, B снизу, общая шкала combinedMin..combinedMax
       const aH = Math.max(6, Math.floor(innerH * 0.52));
       const bH = Math.max(4, innerH - aH - 2);
       const aTop = innerTop;
@@ -169,7 +179,6 @@ export function renderLanes(ctx, opts) {
       const yForA = v => aTop + aH * (1 - (v - combinedMin) / span);
       const yForB = v => bTop + bH * (1 - (v - combinedMin) / span);
 
-      // Разделитель
       ctx.strokeStyle = 'rgba(255,255,255,0.07)';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -177,7 +186,6 @@ export function renderLanes(ctx, opts) {
       ctx.lineTo(x0 + usableW - 2, innerTop + aH + 1);
       ctx.stroke();
 
-      // Линия A
       ctx.save();
       ctx.beginPath();
       ctx.rect(x0 + 1, y0 + 1, usableW - 2, laneH - 2);
@@ -206,7 +214,6 @@ export function renderLanes(ctx, opts) {
       }
       ctx.restore();
 
-      // Линия B
       drawCompareLine(
         cmp, compare.timeA, compare.timeB, N, compare.N_B,
         w, pad, panOffset, zoomFactor, yForB,
@@ -224,7 +231,6 @@ export function renderLanes(ctx, opts) {
         ctx.stroke();
       }
     } else {
-      // Наложение (overlay) или без сравнения
       const rawSpan = (combinedMax - combinedMin) || 1;
       const vMin = combinedMin - rawSpan * 0.08;
       const vMax = combinedMax + rawSpan * 0.08;
@@ -236,7 +242,6 @@ export function renderLanes(ctx, opts) {
       ctx.rect(x0 + 1, y0 + 1, usableW - 2, laneH - 2);
       ctx.clip();
 
-      // A solid
       ctx.beginPath();
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 1.4;
@@ -266,7 +271,6 @@ export function renderLanes(ctx, opts) {
       }
       ctx.restore();
 
-      // B dashed overlay
       if (cmp && mode === 'overlay') {
         drawCompareLine(
           cmp, compare.timeA, compare.timeB, N, compare.N_B,
@@ -286,7 +290,6 @@ export function renderLanes(ctx, opts) {
       }
     }
 
-    // Подпись
     const showPill = laneH >= 26;
     const valTextA = curValA !== null ? `${fmt(curValA, digits)}${s.unit ? ' ' + s.unit : ''}` : '—';
     let labelText = `${s.name}: ${valTextA}`;
@@ -327,7 +330,7 @@ export function renderLanes(ctx, opts) {
     }
   });
 
-  drawEvents(ctx, events, w, pad, N, panOffset, zoomFactor);
+  drawEvents(ctx, events, w, h, pad, N, panOffset, zoomFactor);
   drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB);
 
   ctx.strokeStyle = 'rgba(255,176,32,0.8)';
