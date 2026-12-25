@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LogEX // Просмотр логов</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="recent-hotkeys.css">
 </head>
 <body>
 
@@ -19,6 +20,7 @@
   </div>
   <div class="scrub-row">
     <button class="play-btn" id="loadBtn" title="Загрузить лог">📁</button>
+    <button class="play-btn" id="recentBtn" title="Недавние файлы">🕘</button>
     <input type="file" id="fileInput" accept=".mlg,.csv,.json" style="display:none;">
 
     <button class="play-btn" id="loadMsqBtn" title="Загрузить проект MS3 (.msq)">📦 MSQ</button>
@@ -58,9 +60,18 @@
     <button class="play-btn" id="exportBtn" title="Сохранить PNG">📷</button>
     <button class="play-btn" id="exportCsvBtn" title="Экспорт активных каналов в CSV">📄 CSV</button>
     <button class="play-btn" id="aiBtn" title="ИИ Анализ" style="color:#4ec9ff; border-color:#4ec9ff;">✨ AI</button>
+    <button class="play-btn" id="hotkeysBtn" title="Горячие клавиши (F1)">⌨</button>
     <button class="play-btn" id="menuBtn" title="Меню настроек" style="background:#1c1508; color:#ffb020; border-color:#7a5a1e;">☰ Меню</button>
   </div>
 </header>
+
+<div id="recentPopover" class="recent-popover">
+  <div class="recent-popover-hdr">
+    <span>Недавние логи</span>
+    <button class="mini-btn" id="clearRecentBtn" title="Очистить список">Очистить</button>
+  </div>
+  <div class="recent-list" id="recentPopoverList"></div>
+</div>
 
 <div class="em-overlay" id="engineOverlay"></div>
 <div class="em-modal" id="engineModal">
@@ -74,6 +85,33 @@
   <div class="em-footer">
     <div class="em-hint">Настройки двигателя и порогов.</div>
     <button class="em-save" id="emSaveBtn">Применить</button>
+  </div>
+</div>
+
+<div class="em-overlay" id="hkOverlay"></div>
+<div class="em-modal" id="hotkeysModal">
+  <div class="em-hdr">
+    <div class="em-title"><span class="dot"></span>Горячие клавиши</div>
+    <div class="em-btns">
+      <button class="em-icon-btn" id="hkCloseBtn" title="Закрыть">✕</button>
+    </div>
+  </div>
+  <div class="em-body hk-body">
+    <div class="hk-row"><span class="hk-keys">Ctrl+O</span><span class="hk-desc">Открыть лог</span></div>
+    <div class="hk-row"><span class="hk-keys">Ctrl+Shift+O</span><span class="hk-desc">Открыть лог B (сравнение)</span></div>
+    <div class="hk-row"><span class="hk-keys">Ctrl+S</span><span class="hk-desc">Сохранить PNG</span></div>
+    <div class="hk-row"><span class="hk-keys">Ctrl+E</span><span class="hk-desc">Экспорт CSV активных каналов</span></div>
+    <div class="hk-row"><span class="hk-keys">Space</span><span class="hk-desc">Воспроизведение / пауза</span></div>
+    <div class="hk-row"><span class="hk-keys">← / →</span><span class="hk-desc">Шаг на 1 кадр</span></div>
+    <div class="hk-row"><span class="hk-keys">Shift+← / Shift+→</span><span class="hk-desc">Шаг на 10 кадров</span></div>
+    <div class="hk-row"><span class="hk-keys">Home / End</span><span class="hk-desc">Начало / конец лога</span></div>
+    <div class="hk-row"><span class="hk-keys">A / B / C</span><span class="hk-desc">Курсор A / курсор B / сброс A и B</span></div>
+    <div class="hk-row"><span class="hk-keys">1 / 2</span><span class="hk-desc">Режимы «Приборы» / «Полосы»</span></div>
+    <div class="hk-row"><span class="hk-keys">G</span><span class="hk-desc">Сравнение: наложение / раздельно</span></div>
+    <div class="hk-row"><span class="hk-keys">M</span><span class="hk-desc">Меню настроек</span></div>
+    <div class="hk-row"><span class="hk-keys">+ / − / 0</span><span class="hk-desc">Зум в режиме полос (приблизить / отдалить / сброс)</span></div>
+    <div class="hk-row"><span class="hk-keys">F1 или ?</span><span class="hk-desc">Эта справка</span></div>
+    <div class="hk-row"><span class="hk-keys">Esc</span><span class="hk-desc">Закрыть открытые окна</span></div>
   </div>
 </div>
 
@@ -119,6 +157,7 @@
           <b>Данные не загружены</b>
           <div style="margin-top:4px;">Перетащите .mlg / .csv / .json</div>
           <button id="emptyLoadBtn">Открыть файл</button>
+          <div class="empty-recent" id="emptyRecent"></div>
         </div>
       </div>
     </div>
