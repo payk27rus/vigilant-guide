@@ -25,6 +25,7 @@ import {
 import {
   loadRecent, addRecent, removeRecent, clearRecent,
 } from './core/recent.mjs';
+import { loadSession, saveSession, clearSession } from './core/session.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
@@ -64,12 +65,37 @@ const hkCloseBtn = $('hkCloseBtn');
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
 let currentRecentList = loadRecent();
+let sessionSaveTimer = null;
+
+/* ===== ИНИЦИАЛИЗАЦИЯ ===== */
 
 const initialCfg = loadConfig();
+const savedSession = loadSession();
+const startCfg = savedSession?.engineConfig || initialCfg;
+
+if (savedSession?.engineConfig) {
+  saveConfig(startCfg);
+}
+
 setState({
-  ENGINE_CONFIG: initialCfg,
-  injectorSize: initialCfg.injectorSize,
-  fuelPressure: initialCfg.fuelPressure,
+  ENGINE_CONFIG: startCfg,
+  injectorSize: startCfg.injectorSize ?? initialCfg.injectorSize,
+  fuelPressure: startCfg.fuelPressure ?? initialCfg.fuelPressure,
+  fileName: savedSession?.fileName || '',
+  filePath: savedSession?.filePath || '',
+  viewMode: savedSession?.viewMode || 'gauges',
+  zoomFactor: savedSession?.zoomFactor ?? 1,
+  panOffset: savedSession?.panOffset ?? 0,
+  tableXAxis: savedSession?.tableXAxis ?? 'RPM',
+  tableYAxis: savedSession?.tableYAxis ?? 'MAP',
+  tableCellChannelName: savedSession?.tableCellChannelName ?? 'AFR',
+  tableBinsX: savedSession?.tableBinsX ?? 10,
+  tableBinsY: savedSession?.tableBinsY ?? 10,
+  ms3TableType: savedSession?.ms3TableType ?? 've',
+  loopPlayback: savedSession?.loopPlayback ?? false,
+  compareMode: savedSession?.compareMode ?? 'overlay',
+  compareFileName: savedSession?.compareFileName || '',
+  compareFilePath: savedSession?.compareFilePath || '',
 });
 
 function safeMount(name, fn) {
@@ -92,9 +118,12 @@ function syncViewButtons(mode) {
 syncViewButtons(getState().viewMode);
 viewButtons.forEach(btn => btn.addEventListener('click', () => setState({ viewMode: btn.dataset.mode })));
 
+if ($('loopBtn')) $('loopBtn').classList.toggle('on', getState().loopPlayback);
+if ($('ms3TableSelect')) $('ms3TableSelect').value = getState().ms3TableType;
+if (zoomIndicator) zoomIndicator.textContent = getState().zoomFactor.toFixed(1) + '×';
+
 function syncCompareUI(state) {
   if (!loadCompareBtn) return;
-
   if (state.compareEnabled && state.compareFileName) {
     loadCompareBtn.classList.add('on');
     loadCompareBtn.title = `Лог B: ${state.compareFileName} (клик — сменить; Shift+Drop тоже)`;
@@ -138,6 +167,40 @@ subscribe((state, changed) => {
     requestAnimationFrame(drawChart);
   }
 });
+
+/* ===== СОХРАНЕНИЕ СЕССИИ ===== */
+
+const SESSION_KEYS = [
+  'active', 'zoomFactor', 'panOffset', 'viewMode',
+  'cursorA', 'cursorB', 'currentFloatIndex',
+  'ENGINE_CONFIG', 'loopPlayback',
+  'compareEnabled', 'compareMode', 'compareFileName', 'compareFilePath',
+  'fileName', 'filePath',
+  'tableXAxis', 'tableYAxis', 'tableCellChannelName',
+  'tableBinsX', 'tableBinsY', 'ms3TableType', 'DATA',
+];
+
+function scheduleSaveSession() {
+  if (sessionSaveTimer) clearTimeout(sessionSaveTimer);
+  sessionSaveTimer = setTimeout(() => {
+    sessionSaveTimer = null;
+    saveSession(getState());
+  }, 500);
+}
+
+subscribe((_state, changed) => {
+  if (SESSION_KEYS.some(k => changed.includes(k))) scheduleSaveSession();
+});
+
+window.addEventListener('beforeunload', () => {
+  if (sessionSaveTimer) {
+    clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = null;
+  }
+  saveSession(getState());
+});
+
+/* ===== ХЕЛПЕРЫ ===== */
 
 function showToast(text) {
   const el = $('toast'); if (!el) return;
@@ -455,8 +518,9 @@ if (hkOverlay) hkOverlay.addEventListener('click', closeHotkeysModal);
 
 /* ===== ЗАГРУЗКА ЛОГА ===== */
 
-async function handleFileLoad(file, sourcePath = '') {
+async function handleFileLoad(file, sourcePath = '', opts = {}) {
   if (!file) return;
+  const restoreSession = opts.restoreSession || null;
   try {
     const data = await parseFile(file);
 
@@ -468,15 +532,43 @@ async function handleFileLoad(file, sourcePath = '') {
     if (!data.time || data.time.length === 0) throw new Error('Файл не содержит данных');
 
     const seriesByKey = prepareSeries(data, 'p');
+
     const active = new Set();
-    ['RPM', 'MAP', 'AFR'].forEach(n => { const s = data.series.find(x => x.name === n); if (s) active.add(s.key); });
-    if (active.size === 0) {
-      for (let i = 0; i < Math.min(3, data.series.length); i++) active.add(data.series[i].key);
+    if (restoreSession && Array.isArray(restoreSession.activeChannels)) {
+      const wanted = new Set(restoreSession.activeChannels);
+      data.series.forEach(s => {
+        if (wanted.has(s.name)) active.add(s.key);
+      });
+    } else {
+      ['RPM', 'MAP', 'AFR'].forEach(n => {
+        const s = data.series.find(x => x.name === n);
+        if (s) active.add(s.key);
+      });
+      if (active.size === 0) {
+        for (let i = 0; i < Math.min(3, data.series.length); i++) active.add(data.series[i].key);
+      }
     }
 
     decimateCache.clear();
     const thresholds = getState().ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS;
     const events = detectEvents(data.series, data.time, thresholds);
+
+    let currentFloatIndex = 0;
+    let cursorA = null;
+    let cursorB = null;
+
+    if (restoreSession) {
+      const nData = data.time.length;
+      if (Number.isFinite(restoreSession.currentTime)) {
+        currentFloatIndex = findFloatIndexForTimeIn(data.time, nData, restoreSession.currentTime);
+      }
+      if (Number.isFinite(restoreSession.cursorATime)) {
+        cursorA = findFloatIndexForTimeIn(data.time, nData, restoreSession.cursorATime);
+      }
+      if (Number.isFinite(restoreSession.cursorBTime)) {
+        cursorB = findFloatIndexForTimeIn(data.time, nData, restoreSession.cursorBTime);
+      }
+    }
 
     totalTimeEl.textContent = (data.time.length > 0 ? data.time[data.time.length - 1].toFixed(3) : '0.000') + 's';
     scrubber.max = Math.max(0, data.time.length - 1);
@@ -484,19 +576,34 @@ async function handleFileLoad(file, sourcePath = '') {
 
     setState({
       fileName: file.name,
+      filePath: sourcePath || '',
       DATA: data,
       N: data.time.length,
       seriesByKey,
       active,
-      currentFloatIndex: 0,
-      cursorA: null,
-      cursorB: null,
+      currentFloatIndex,
+      cursorA,
+      cursorB,
       events,
     });
 
     if (sourcePath && window.electronAPI?.isElectron) {
       const list = addRecent(sourcePath, file.name);
       refreshRecentUI(list);
+    }
+
+    if (restoreSession && restoreSession.compareEnabled && restoreSession.compareFilePath && window.electronAPI?.isElectron) {
+      try {
+        const cf = await window.electronAPI.readFile(restoreSession.compareFilePath);
+        if (cf && cf.buffer && !cf.error) {
+          await handleCompareFileLoad(
+            new File([cf.buffer], cf.name || restoreSession.compareFileName || 'compare.log'),
+            restoreSession.compareFilePath
+          );
+        }
+      } catch (e) {
+        console.warn('[session] compare restore failed', e);
+      }
     }
 
     showToast('Загружено: ' + file.name);
@@ -506,7 +613,7 @@ async function handleFileLoad(file, sourcePath = '') {
   }
 }
 
-async function handleCompareFileLoad(file) {
+async function handleCompareFileLoad(file, sourcePath = '') {
   if (!file) return;
   try {
     const dataB = await parseFile(file);
@@ -520,6 +627,7 @@ async function handleCompareFileLoad(file) {
       N_B: dataB.time.length,
       seriesByKey_B,
       compareFileName: file.name,
+      compareFilePath: sourcePath || '',
       compareEnabled: true,
     });
     showToast('Лог B загружен: ' + file.name);
@@ -535,6 +643,7 @@ function clearCompare() {
     compareEnabled: false,
     compareMode: 'overlay',
     compareFileName: '',
+    compareFilePath: '',
     DATA_B: { time: [], series: [] },
     N_B: 0,
     seriesByKey_B: {},
@@ -549,7 +658,7 @@ async function openCompareDialog() {
       if (!filePath) return;
       const f = await window.electronAPI.readFile(filePath);
       if (f && f.error) { alert('Ошибка чтения: ' + f.error); return; }
-      if (f && f.buffer) handleCompareFileLoad(new File([f.buffer], f.name));
+      if (f && f.buffer) handleCompareFileLoad(new File([f.buffer], f.name), filePath);
     } catch (e) { alert('Ошибка диалога: ' + e.message); }
   } else if (compareFileInput) {
     compareFileInput.click();
@@ -767,8 +876,10 @@ window.addEventListener('drop', (e) => {
   const f = e.dataTransfer.files[0];
   if (!f) return;
   if (f.name.endsWith('.msq')) f.text().then(loadMsqFromText);
-  else if (e.shiftKey) handleCompareFileLoad(f);
-  else {
+  else if (e.shiftKey) {
+    const path = window.electronAPI?.getPathForFile ? window.electronAPI.getPathForFile(f) : '';
+    handleCompareFileLoad(f, path);
+  } else {
     const path = window.electronAPI?.getPathForFile ? window.electronAPI.getPathForFile(f) : '';
     handleFileLoad(f, path);
   }
@@ -855,9 +966,21 @@ function openEngineDrawer() {
         <label>АКБ макс, V <input type="number" step="0.1" id="thBatH" value="${th.batteryHigh}"></label>
       </div>
     </div>
+    <div class="em-section">
+      <div class="em-section-title">Сессия</div>
+      <button class="em-save" id="resetSessionBtn" style="background:rgba(255,107,107,0.15); border-color:#ff6b6b; color:#ff6b6b; width:100%;">Сбросить сохранённую сессию</button>
+    </div>
   `;
   $('engineOverlay').classList.add('open');
   $('engineModal').classList.add('open');
+
+  const resetBtn = $('resetSessionBtn');
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      clearSession();
+      showToast('Сохранённая сессия сброшена');
+    };
+  }
 }
 
 $('menuBtn').onclick = openEngineDrawer;
@@ -991,3 +1114,27 @@ if (window.electronAPI && window.electronAPI.isElectron) {
 }
 
 window.__appReady = true;
+
+/* ===== АВТОВОССТАНОВЛЕНИЕ СЕССИИ ===== */
+
+(async () => {
+  const s = loadSession();
+  if (!s) return;
+
+  if (window.electronAPI?.isElectron && s.filePath) {
+    try {
+      const f = await window.electronAPI.readFile(s.filePath);
+      if (f && f.buffer && !f.error) {
+        await handleFileLoad(
+          new File([f.buffer], f.name || s.fileName || 'log'),
+          s.filePath,
+          { restoreSession: s }
+        );
+      } else {
+        showToast('Последний лог не найден — откройте файл заново');
+      }
+    } catch (e) {
+      console.warn('[session] restore failed', e);
+    }
+  }
+})();
