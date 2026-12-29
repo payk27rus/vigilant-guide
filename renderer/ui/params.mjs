@@ -6,6 +6,15 @@ let searchBox, paramsListEl;
 let draggingKey = null;
 let suppressClick = false;
 
+function arraysEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 function getOrderedSeries(state) {
   const all = state.DATA?.series || [];
   const order = state.channelOrder || [];
@@ -36,18 +45,32 @@ function getBaseOrder() {
   return order;
 }
 
+function setPreviewIfChanged(newOrder) {
+  const cur = getState().channelOrderPreview || [];
+  if (arraysEqual(cur, newOrder)) return;
+  setState({ channelOrderPreview: newOrder });
+}
+
+function finishDrag() {
+  draggingKey = null;
+  clearDropIndicators();
+  suppressClick = true;
+  setTimeout(() => { suppressClick = false; }, 100);
+
+  const st = getState();
+  if (st.channelOrderPreview && st.channelOrderPreview.length) {
+    setState({ channelOrderPreview: [] });
+  }
+}
+
 function applyDrop(targetKey, after) {
   if (!draggingKey) return;
-  if (draggingKey === targetKey) return;
 
   const baseOrder = getBaseOrder();
   const newOrder = moveKeyInOrder(baseOrder, draggingKey, targetKey, after);
-  setState({ channelOrder: newOrder });
 
-  suppressClick = true;
-  setTimeout(() => { suppressClick = false; }, 100);
-  draggingKey = null;
-  clearDropIndicators();
+  setState({ channelOrder: newOrder, channelOrderPreview: [] });
+  finishDrag();
 }
 
 export function mountParams() {
@@ -58,14 +81,25 @@ export function mountParams() {
 
   paramsListEl.addEventListener('dragover', (e) => {
     if (!draggingKey) return;
+    if (e.target !== paramsListEl) return;
     e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+    const baseOrder = getBaseOrder();
+    const newOrder = moveKeyInOrder(baseOrder, draggingKey, null, true);
+    setPreviewIfChanged(newOrder);
+    clearDropIndicators();
   });
 
   paramsListEl.addEventListener('drop', (e) => {
     if (!draggingKey) return;
     if (e.target !== paramsListEl) return;
     e.preventDefault();
-    applyDrop(null, true);
+
+    const baseOrder = getBaseOrder();
+    const newOrder = moveKeyInOrder(baseOrder, draggingKey, null, true);
+    setState({ channelOrder: newOrder, channelOrderPreview: [] });
+    finishDrag();
   });
 
   subscribe((state, changed) => {
@@ -132,6 +166,10 @@ function renderParamsList(filter) {
 
       clearDropIndicators();
       row.classList.add(after ? 'drop-after' : 'drop-before');
+
+      const baseOrder = getBaseOrder();
+      const newOrder = moveKeyInOrder(baseOrder, draggingKey, seriesItem.key, after);
+      setPreviewIfChanged(newOrder);
     });
 
     row.addEventListener('dragleave', (e) => {
@@ -148,16 +186,12 @@ function renderParamsList(filter) {
       const after = e.clientY > rect.top + rect.height / 2;
 
       applyDrop(seriesItem.key, after);
-      row.classList.remove('drop-before', 'drop-after');
-      row.classList.remove('dragging');
+      row.classList.remove('drop-before', 'drop-after', 'dragging');
     });
 
     row.addEventListener('dragend', () => {
       row.classList.remove('dragging');
-      clearDropIndicators();
-      draggingKey = null;
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 100);
+      if (draggingKey) finishDrag();
     });
 
     paramsListEl.appendChild(row);
