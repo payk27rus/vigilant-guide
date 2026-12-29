@@ -10,7 +10,10 @@ import {
 import { renderChart } from './charts/chart.mjs';
 import { renderGauges } from './charts/gauge.mjs';
 import { renderLanes } from './charts/lanes.mjs';
-import { loadConfig, saveConfig, DEFAULT_THRESHOLDS } from './core/config.mjs';
+import {
+  loadConfig, saveConfig,
+  DEFAULT_THRESHOLDS, DEFAULT_CAMSHAFT, DEFAULT_CAM_PHASE,
+} from './core/config.mjs';
 import { buildVirtualChannels } from './core/virtual.mjs';
 import { detectEvents } from './core/events.mjs';
 import {
@@ -719,6 +722,9 @@ $('aiBtn').onclick = () => {
   const maxRpm = rpmS ? (maxOfValues(rpmS.values) ?? 0) : 0;
   const maxMap = mapS ? (maxOfValues(mapS.values) ?? 0) : 0;
 
+  const cam = { ...DEFAULT_CAMSHAFT, ...(ENGINE_CONFIG?.camshaft || {}) };
+  const cp = { ...DEFAULT_CAM_PHASE, ...(ENGINE_CONFIG?.camPhase || {}) };
+
   const prompt = `Ты — профессиональный инженер-калибровщик ЭБУ. Проанализируй данные лога и настройки двигателя. Найди потенциальные проблемы.
 
 ### КОНФИГУРАЦИЯ ДВИГАТЕЛЯ:
@@ -726,6 +732,9 @@ $('aiBtn').onclick = () => {
 - Цилиндры: ${ENGINE_CONFIG.cylinders}
 - Форсунки: ${injectorSize} cc/min
 - Давление топлива: ${fuelPressure} бар
+- Дроссель: ${ENGINE_CONFIG.throttleSize ?? '?'} мм
+- Распредвалы: впуск подъём ${cam.intakeLift} мм, фаза ${cam.intakePhase}°, длит. ${cam.intakeDuration}°; выпуск подъём ${cam.exhaustLift} мм, фаза ${cam.exhaustPhase}°, длит. ${cam.exhaustDuration}°; LSA ${cam.lsa}°
+- Фаза распредвалов: режим ${cp.mode}, впуск ${cp.intakeBase}°→${cp.intakeMax}°, выпуск ${cp.exhaustBase}°→${cp.exhaustMax}°, VVT ${cp.rpmStart}–${cp.rpmFull} RPM, порог MAP ${cp.loadThreshold} кПа
 
 ### СТАТИСТИКА ЛОГА:
 - Всего записей: ${N}
@@ -953,43 +962,109 @@ panSlider.oninput = () => {
 function openEngineDrawer() {
   const { ENGINE_CONFIG, injectorSize, fuelPressure } = getState();
   const th = { ...DEFAULT_THRESHOLDS, ...(ENGINE_CONFIG?.thresholds || {}) };
+  const cam = { ...DEFAULT_CAMSHAFT, ...(ENGINE_CONFIG?.camshaft || {}) };
+  const cp = { ...DEFAULT_CAM_PHASE, ...(ENGINE_CONFIG?.camPhase || {}) };
+
   const emBody = $('emBody');
   emBody.innerHTML = `
-    <div class="em-section">
-      <div class="em-section-title">Настройки двигателя</div>
-      <div class="em-grid">
-        <label>Объём, л <input type="number" id="cfgDisp" step="0.1" value="${ENGINE_CONFIG.displacement}"></label>
-        <label>Цилиндров <input type="number" id="cfgCyl" value="${ENGINE_CONFIG.cylinders}"></label>
-        <label>Форсунки (cc) <input type="number" id="cfgInj" value="${injectorSize}"></label>
-        <label>Давление (бар) <input type="number" id="cfgPress" step="0.1" value="${fuelPressure}"></label>
+    <div class="em-tabs">
+      <button class="em-tab active" data-tab="engine">Двигатель</button>
+      <button class="em-tab" data-tab="thresholds">Пороги</button>
+      <button class="em-tab" data-tab="camshaft">Распредвалы</button>
+      <button class="em-tab" data-tab="camphase">Фаза</button>
+      <button class="em-tab" data-tab="session">Сессия</button>
+    </div>
+
+    <div class="em-tab-pane active" data-pane="engine">
+      <div class="em-section">
+        <div class="em-section-title">Настройки двигателя</div>
+        <div class="em-grid">
+          <label>Объём, л <input type="number" id="cfgDisp" step="0.1" value="${ENGINE_CONFIG.displacement}"></label>
+          <label>Цилиндров <input type="number" id="cfgCyl" value="${ENGINE_CONFIG.cylinders}"></label>
+          <label>Форсунки (cc) <input type="number" id="cfgInj" value="${injectorSize}"></label>
+          <label>Давление (бар) <input type="number" id="cfgPress" step="0.1" value="${fuelPressure}"></label>
+          <label>Дроссель, мм <input type="number" id="cfgThrottle" step="1" value="${ENGINE_CONFIG.throttleSize ?? 60}"></label>
+        </div>
       </div>
     </div>
-    <div class="em-section">
-      <div class="em-section-title">Пороги событий и зон</div>
-      <div class="em-grid">
-        <label>Отсечка, RPM <input type="number" id="thRpm" value="${th.rpmRedline}"></label>
-        <label>ОЖ предупр., °C <input type="number" id="thCoolW" value="${th.coolantWarn}"></label>
-        <label>ОЖ опасн., °C <input type="number" id="thCoolD" value="${th.coolantDanger}"></label>
-        <label>Наддув старт, кПа <input type="number" id="thBoostStart" value="${th.boostStart}"></label>
-        <label>Передув предупр., кПа <input type="number" id="thBoostW" value="${th.boostOverWarn}"></label>
-        <label>Передув опасн., кПа <input type="number" id="thBoostD" value="${th.boostOverDanger}"></label>
-        <label>AFR бедная <input type="number" step="0.1" id="thAfrLean" value="${th.afrLean}"></label>
-        <label>AFR богатая <input type="number" step="0.1" id="thAfrRich" value="${th.afrRich}"></label>
-        <label>Knock предупр. <input type="number" step="0.1" id="thKnockW" value="${th.knockWarn}"></label>
-        <label>Knock опасн. <input type="number" step="0.1" id="thKnockD" value="${th.knockDanger}"></label>
-        <label>Форсунки предупр., % <input type="number" id="thDutyW" value="${th.dutyWarn}"></label>
-        <label>Форсунки опасн., % <input type="number" id="thDutyD" value="${th.dutyDanger}"></label>
-        <label>АКБ мин, V <input type="number" step="0.1" id="thBatL" value="${th.batteryLow}"></label>
-        <label>АКБ макс, V <input type="number" step="0.1" id="thBatH" value="${th.batteryHigh}"></label>
+
+    <div class="em-tab-pane" data-pane="thresholds">
+      <div class="em-section">
+        <div class="em-section-title">Пороги событий и зон</div>
+        <div class="em-grid">
+          <label>Отсечка, RPM <input type="number" id="thRpm" value="${th.rpmRedline}"></label>
+          <label>ОЖ предупр., °C <input type="number" id="thCoolW" value="${th.coolantWarn}"></label>
+          <label>ОЖ опасн., °C <input type="number" id="thCoolD" value="${th.coolantDanger}"></label>
+          <label>Наддув старт, кПа <input type="number" id="thBoostStart" value="${th.boostStart}"></label>
+          <label>Передув предупр., кПа <input type="number" id="thBoostW" value="${th.boostOverWarn}"></label>
+          <label>Передув опасн., кПа <input type="number" id="thBoostD" value="${th.boostOverDanger}"></label>
+          <label>AFR бедная <input type="number" step="0.1" id="thAfrLean" value="${th.afrLean}"></label>
+          <label>AFR богатая <input type="number" step="0.1" id="thAfrRich" value="${th.afrRich}"></label>
+          <label>Knock предупр. <input type="number" step="0.1" id="thKnockW" value="${th.knockWarn}"></label>
+          <label>Knock опасн. <input type="number" step="0.1" id="thKnockD" value="${th.knockDanger}"></label>
+          <label>Форсунки предупр., % <input type="number" id="thDutyW" value="${th.dutyWarn}"></label>
+          <label>Форсунки опасн., % <input type="number" id="thDutyD" value="${th.dutyDanger}"></label>
+          <label>АКБ мин, V <input type="number" step="0.1" id="thBatL" value="${th.batteryLow}"></label>
+          <label>АКБ макс, V <input type="number" step="0.1" id="thBatH" value="${th.batteryHigh}"></label>
+        </div>
       </div>
     </div>
-    <div class="em-section">
-      <div class="em-section-title">Сессия</div>
-      <button class="em-save" id="resetSessionBtn" style="background:rgba(255,107,107,0.15); border-color:#ff6b6b; color:#ff6b6b; width:100%;">Сбросить сохранённую сессию</button>
+
+    <div class="em-tab-pane" data-pane="camshaft">
+      <div class="em-section">
+        <div class="em-section-title">Распредвалы</div>
+        <div class="em-grid">
+          <label>Подъём впуск, мм <input type="number" step="0.1" id="camIntLift" value="${cam.intakeLift}"></label>
+          <label>Подъём выпуск, мм <input type="number" step="0.1" id="camExhLift" value="${cam.exhaustLift}"></label>
+          <label>Фаза впуск (база), ° <input type="number" step="1" id="camIntPhase" value="${cam.intakePhase}"></label>
+          <label>Фаза выпуск (база), ° <input type="number" step="1" id="camExhPhase" value="${cam.exhaustPhase}"></label>
+          <label>Длительность впуск, ° <input type="number" step="1" id="camIntDur" value="${cam.intakeDuration}"></label>
+          <label>Длительность выпуск, ° <input type="number" step="1" id="camExhDur" value="${cam.exhaustDuration}"></label>
+          <label>LSA, ° <input type="number" step="1" id="camLsa" value="${cam.lsa}"></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="em-tab-pane" data-pane="camphase">
+      <div class="em-section">
+        <div class="em-section-title">Фаза распредвалов</div>
+        <div class="em-grid">
+          <label class="tp-full">Режим
+            <select id="cpMode">
+              <option value="fixed"${cp.mode === 'fixed' ? ' selected' : ''}>Фиксированная</option>
+              <option value="vvt"${cp.mode === 'vvt' ? ' selected' : ''}>VVT (по RPM)</option>
+            </select>
+          </label>
+          <label>Впуск база, ° <input type="number" step="1" id="cpIntBase" value="${cp.intakeBase}"></label>
+          <label>Впуск макс, ° <input type="number" step="1" id="cpIntMax" value="${cp.intakeMax}"></label>
+          <label>Выпуск база, ° <input type="number" step="1" id="cpExhBase" value="${cp.exhaustBase}"></label>
+          <label>Выпуск макс, ° <input type="number" step="1" id="cpExhMax" value="${cp.exhaustMax}"></label>
+          <label>RPM начала VVT <input type="number" step="50" id="cpRpmStart" value="${cp.rpmStart}"></label>
+          <label>RPM полной фазы <input type="number" step="50" id="cpRpmFull" value="${cp.rpmFull}"></label>
+          <label>Порог MAP, кПа <input type="number" step="5" id="cpLoad" value="${cp.loadThreshold}"></label>
+        </div>
+        <div class="em-hint" style="margin-top:8px;">
+          Фаза в ° относительно ВМТ. В режиме VVT плавный переход от базы к макс. по RPM.
+        </div>
+      </div>
+    </div>
+
+    <div class="em-tab-pane" data-pane="session">
+      <div class="em-section">
+        <div class="em-section-title">Сессия</div>
+        <button class="em-save" id="resetSessionBtn" style="background:rgba(255,107,107,0.15); border-color:#ff6b6b; color:#ff6b6b; width:100%;">Сбросить сохранённую сессию</button>
+      </div>
     </div>
   `;
-  $('engineOverlay').classList.add('open');
-  $('engineModal').classList.add('open');
+
+  emBody.querySelectorAll('.em-tab').forEach(tab => {
+    tab.onclick = () => {
+      emBody.querySelectorAll('.em-tab').forEach(t => t.classList.remove('active'));
+      emBody.querySelectorAll('.em-tab-pane').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      emBody.querySelector(`.em-tab-pane[data-pane="${tab.dataset.tab}"]`)?.classList.add('active');
+    };
+  });
 
   const resetBtn = $('resetSessionBtn');
   if (resetBtn) {
@@ -998,6 +1073,9 @@ function openEngineDrawer() {
       showToast('Сохранённая сессия сброшена');
     };
   }
+
+  $('engineOverlay').classList.add('open');
+  $('engineModal').classList.add('open');
 }
 
 $('menuBtn').onclick = openEngineDrawer;
@@ -1010,29 +1088,62 @@ $('engineOverlay').onclick = $('emCloseBtn').onclick;
 $('emSaveBtn').onclick = () => {
   const state = getState();
   const oldTh = { ...DEFAULT_THRESHOLDS, ...(state.ENGINE_CONFIG?.thresholds || {}) };
+  const oldCam = { ...DEFAULT_CAMSHAFT, ...(state.ENGINE_CONFIG?.camshaft || {}) };
+  const oldCp = { ...DEFAULT_CAM_PHASE, ...(state.ENGINE_CONFIG?.camPhase || {}) };
+
+  const getVal = (id, fallback) => {
+    const el = $(id);
+    if (!el) return fallback;
+    const v = parseFloat(el.value);
+    return Number.isFinite(v) ? v : fallback;
+  };
+
   const cfg = {
     ...state.ENGINE_CONFIG,
-    displacement: parseFloat($('cfgDisp').value) || 2.0,
-    cylinders: parseInt($('cfgCyl').value) || 4,
-    injectorSize: parseFloat($('cfgInj').value) || 440,
-    fuelPressure: parseFloat($('cfgPress').value) || 3.0,
+    displacement: getVal('cfgDisp', 2.0),
+    cylinders: Math.round(getVal('cfgCyl', 4)),
+    injectorSize: getVal('cfgInj', 440),
+    fuelPressure: getVal('cfgPress', 3.0),
+    throttleSize: getVal('cfgThrottle', state.ENGINE_CONFIG?.throttleSize ?? 60),
     thresholds: {
-      rpmRedline: parseFloat($('thRpm').value) || oldTh.rpmRedline,
-      coolantWarn: parseFloat($('thCoolW').value) || oldTh.coolantWarn,
-      coolantDanger: parseFloat($('thCoolD').value) || oldTh.coolantDanger,
-      boostStart: parseFloat($('thBoostStart').value) || oldTh.boostStart,
-      boostOverWarn: parseFloat($('thBoostW').value) || oldTh.boostOverWarn,
-      boostOverDanger: parseFloat($('thBoostD').value) || oldTh.boostOverDanger,
-      afrLean: parseFloat($('thAfrLean').value) || oldTh.afrLean,
-      afrRich: parseFloat($('thAfrRich').value) || oldTh.afrRich,
-      knockWarn: parseFloat($('thKnockW').value) || oldTh.knockWarn,
-      knockDanger: parseFloat($('thKnockD').value) || oldTh.knockDanger,
-      dutyWarn: parseFloat($('thDutyW').value) || oldTh.dutyWarn,
-      dutyDanger: parseFloat($('thDutyD').value) || oldTh.dutyDanger,
-      batteryLow: parseFloat($('thBatL').value) || oldTh.batteryLow,
-      batteryHigh: parseFloat($('thBatH').value) || oldTh.batteryHigh,
+      rpmRedline: getVal('thRpm', oldTh.rpmRedline),
+      coolantWarn: getVal('thCoolW', oldTh.coolantWarn),
+      coolantDanger: getVal('thCoolD', oldTh.coolantDanger),
+      boostStart: getVal('thBoostStart', oldTh.boostStart),
+      boostOverWarn: getVal('thBoostW', oldTh.boostOverWarn),
+      boostOverDanger: getVal('thBoostD', oldTh.boostOverDanger),
+      afrLean: getVal('thAfrLean', oldTh.afrLean),
+      afrRich: getVal('thAfrRich', oldTh.afrRich),
+      knockWarn: getVal('thKnockW', oldTh.knockWarn),
+      knockDanger: getVal('thKnockD', oldTh.knockDanger),
+      dutyWarn: getVal('thDutyW', oldTh.dutyWarn),
+      dutyDanger: getVal('thDutyD', oldTh.dutyDanger),
+      batteryLow: getVal('thBatL', oldTh.batteryLow),
+      batteryHigh: getVal('thBatH', oldTh.batteryHigh),
+    },
+    camshaft: {
+      ...oldCam,
+      intakeLift: getVal('camIntLift', oldCam.intakeLift),
+      exhaustLift: getVal('camExhLift', oldCam.exhaustLift),
+      intakePhase: getVal('camIntPhase', oldCam.intakePhase),
+      exhaustPhase: getVal('camExhPhase', oldCam.exhaustPhase),
+      intakeDuration: getVal('camIntDur', oldCam.intakeDuration),
+      exhaustDuration: getVal('camExhDur', oldCam.exhaustDuration),
+      lsa: getVal('camLsa', oldCam.lsa),
+    },
+    camPhase: {
+      ...oldCp,
+      mode: $('cpMode')?.value || 'fixed',
+      intakeBase: getVal('cpIntBase', oldCp.intakeBase),
+      intakeMax: getVal('cpIntMax', oldCp.intakeMax),
+      exhaustBase: getVal('cpExhBase', oldCp.exhaustBase),
+      exhaustMax: getVal('cpExhMax', oldCp.exhaustMax),
+      rpmStart: getVal('cpRpmStart', oldCp.rpmStart),
+      rpmFull: getVal('cpRpmFull', oldCp.rpmFull),
+      loadThreshold: getVal('cpLoad', oldCp.loadThreshold),
     },
   };
+
   saveConfig(cfg);
   const events = detectEvents(state.DATA.series, state.DATA.time, cfg.thresholds);
   setState({
