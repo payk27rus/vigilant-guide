@@ -73,9 +73,9 @@ function renderReadouts() {
 
     const sb = compareEnabled ? findMatchingSeriesByName(seriesByKey_B, s.name) : null;
 
-    html += `<div class="readout-card" style="border-left-color:${s.color}">
+    html += `<div class="readout-card" style="--rc-color:${s.color}; border-left-color:${s.color}; border-right-color:${s.color};">
       <div class="rc-top"><span class="rc-dot" style="background:${s.color}"></span>${s.name}</div>
-      <div><span class="rc-val" style="color:${s.color}" data-readout-key="${key}">—</span></div>
+      <div class="rc-value-wrap"><span class="rc-val" style="color:${s.color}" data-readout-key="${key}">—</span></div>
       ${sb ? `<div class="rc-compare"><span class="rc-b-dot" style="background:${sb.color}"></span>B: <span data-readout-b-key="${key}">—</span></div>` : ''}
     </div>`;
   }
