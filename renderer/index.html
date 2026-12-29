@@ -5,16 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LogEX // Просмотр логов</title>
 <link rel="stylesheet" href="styles.css">
-<link rel="stylesheet" href="recent-hotkeys.css">
 </head>
 <body>
 
 <header>
   <div class="title-row">
     <h1>LogEX <span>//</span> ПРОСМОТР ЛОГОВ</h1>
-    <div style="display:flex;gap:24px;align-items:center;">
+    <div style="display:flex;gap:20px;align-items:center;">
       <div class="max-stat" id="maxHP"><span class="max-label">ПИК HP</span><span class="max-val" style="color:#ff6b6b;">—</span></div>
       <div class="max-stat" id="maxAir"><span class="max-label">ПИК ВОЗДУХА</span><span class="max-val" style="color:#4ec9ff;">—</span></div>
+
+      <div class="view-switch" id="viewSwitch">
+        <button class="view-btn active" data-mode="gauges" title="Аналоговые приборы">Приборы</button>
+        <button class="view-btn" data-mode="lanes" title="Горизонтальные полосы">Полосы</button>
+      </div>
+
       <div class="title-meta" id="metaInfo">—</div>
     </div>
   </div>
@@ -27,7 +32,7 @@
     <input type="file" id="msqInput" accept=".msq" style="display:none;">
 
     <button class="play-btn" id="loadCompareBtn" title="Загрузить лог B для сравнения (или Shift+Drop)">⇄ B</button>
-    <input type="file" id="compareFileInput" accept=".mlg,.csv,.json" style="display:none;">
+    <input type="file" id="compareFileInput" accept=".mlg,.msl,.csv,.json" style="display:none;">
     <button class="play-btn compare-mode-btn" id="compareModeBtn" title="Режим сравнения" style="display:none;">Нал</button>
     <button class="play-btn" id="clearCompareBtn" title="Убрать лог B" style="display:none;">✕B</button>
 
@@ -56,7 +61,7 @@
       <option value="30">30×</option>
     </select>
 
-    <div class="speed-select" id="zoomIndicator" style="cursor:default;min-width:64px;text-align:center;">1.0×</div>
+    <div class="speed-select zoom-indicator" id="zoomIndicator">1.0×</div>
     <button class="play-btn" id="exportBtn" title="Сохранить PNG">📷</button>
     <button class="play-btn" id="exportCsvBtn" title="Экспорт активных каналов в CSV">📄 CSV</button>
     <button class="play-btn" id="aiBtn" title="ИИ Анализ" style="color:#4ec9ff; border-color:#4ec9ff;">✨ AI</button>
@@ -141,10 +146,6 @@
   <div class="graph-wrap">
     <div class="graph-canvas-holder" id="canvasHolder">
       <canvas id="chart"></canvas>
-      <div class="view-switch" id="viewSwitch">
-        <button class="view-btn active" data-mode="gauges" title="Аналоговые приборы">Приборы</button>
-        <button class="view-btn" data-mode="lanes" title="Горизонтальные полосы">Полосы</button>
-      </div>
       <div class="zoom-controls">
         <button class="zoom-btn" id="zoomInBtn">+</button>
         <button class="zoom-btn" id="zoomOutBtn">−</button>
@@ -155,7 +156,7 @@
       <div class="empty-state" id="emptyState">
         <div id="emptyStateContent">
           <b>Данные не загружены</b>
-          <div style="margin-top:4px;">Перетащите .mlg / .csv / .json</div>
+          <div style="margin-top:4px;">Перетащите .mlg / .msl / .csv / .json</div>
           <button id="emptyLoadBtn">Открыть файл</button>
           <div class="empty-recent" id="emptyRecent"></div>
         </div>
