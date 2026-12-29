@@ -26,7 +26,7 @@ import {
   loadRecent, addRecent, removeRecent, clearRecent,
 } from './core/recent.mjs';
 import { loadSession, saveSession, clearSession } from './core/session.mjs';
-import { orderKeysFromNames } from './core/order.mjs';
+import { orderKeysFromNames, sortKeysByOrder } from './core/order.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
@@ -164,7 +164,7 @@ subscribe((state, changed) => {
     'currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset',
     'viewMode', 'cursorA', 'cursorB', 'events', 'ENGINE_CONFIG',
     'compareEnabled', 'compareMode', 'DATA_B', 'N_B', 'seriesByKey_B',
-    'channelOrder',
+    'channelOrder', 'channelOrderPreview',
   ].some(k => changed.includes(k))) {
     requestAnimationFrame(drawChart);
   }
@@ -267,6 +267,7 @@ function drawChart() {
     N, active, seriesByKey, currentFloatIndex, zoomFactor, panOffset,
     viewMode = 'gauges', cursorA, cursorB, events = [], ENGINE_CONFIG,
     compareEnabled, compareMode, DATA_B, N_B, seriesByKey_B,
+    channelOrder = [], channelOrderPreview = [],
   } = state;
 
   const rect = holder.getBoundingClientRect();
@@ -288,8 +289,13 @@ function drawChart() {
     ? { timeA: state.DATA.time, timeB: DATA_B.time, N_B, mode: compareMode }
     : null;
 
+  const effectiveOrder = (channelOrderPreview && channelOrderPreview.length)
+    ? channelOrderPreview
+    : channelOrder;
+  const orderedActive = sortKeysByOrder([...active], effectiveOrder);
+
   const baseSeries = [];
-  for (const key of active) {
+  for (const key of orderedActive) {
     const s = seriesByKey[key];
     if (!s) continue;
     const item = {
@@ -590,6 +596,7 @@ async function handleFileLoad(file, sourcePath = '', opts = {}) {
       N: data.time.length,
       seriesByKey,
       channelOrder: channelOrderKeys,
+      channelOrderPreview: [],
       active,
       currentFloatIndex,
       cursorA,
