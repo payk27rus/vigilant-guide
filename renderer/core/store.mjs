@@ -6,6 +6,7 @@ const state = {
   N: 0,
   seriesByKey: {},
   channelOrder: [],
+  channelOrderPreview: [],
   active: new Set(),
   currentFloatIndex: 0,
   cursorA: null,
