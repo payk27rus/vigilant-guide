@@ -1,5 +1,6 @@
 const state = {
   fileName: '',
+  filePath: '',
   viewMode: 'gauges',
   DATA: { time: [], series: [] },
   N: 0,
@@ -10,10 +11,10 @@ const state = {
   cursorB: null,
   events: [],
 
-  // Сравнение с логом B
   compareEnabled: false,
-  compareMode: 'overlay', // 'overlay' | 'split'
+  compareMode: 'overlay',
   compareFileName: '',
+  compareFilePath: '',
   DATA_B: { time: [], series: [] },
   N_B: 0,
   seriesByKey_B: {},
