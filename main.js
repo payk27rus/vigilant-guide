@@ -55,7 +55,6 @@ function buildMenu() {
       label: 'Вид',
       submenu: [
         { role: 'reload', label: 'Перезагрузить' },
-        { role: 'toggleDevTools', label: 'Инструменты разработчика' },
         { type: 'separator' },
         { role: 'togglefullscreen', label: 'Полный экран' }
       ]
