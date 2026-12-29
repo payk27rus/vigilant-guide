@@ -5,6 +5,7 @@ const state = {
   DATA: { time: [], series: [] },
   N: 0,
   seriesByKey: {},
+  channelOrder: [],
   active: new Set(),
   currentFloatIndex: 0,
   cursorA: null,
