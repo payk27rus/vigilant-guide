@@ -5,6 +5,7 @@ import {
   interpolateTimeAt,
   valueAtTime,
 } from '../core/compare.mjs';
+import { sortKeysByOrder } from '../core/order.mjs';
 
 let readoutsListEl;
 
@@ -19,15 +20,10 @@ function decideDigits(s) {
 
 function getOrderedActive(state) {
   const active = [...(state.active || [])];
-  const order = state.channelOrder || [];
-  if (!order.length) return active;
-
-  const idx = new Map(order.map((k, i) => [k, i]));
-  return active.sort((a, b) => {
-    const ia = idx.has(a) ? idx.get(a) : 1e9;
-    const ib = idx.has(b) ? idx.get(b) : 1e9;
-    return ia - ib;
-  });
+  const order = (state.channelOrderPreview && state.channelOrderPreview.length)
+    ? state.channelOrderPreview
+    : (state.channelOrder || []);
+  return sortKeysByOrder(active, order);
 }
 
 export function mountReadouts() {
@@ -39,7 +35,8 @@ export function mountReadouts() {
       changed.includes('DATA') ||
       changed.includes('compareEnabled') ||
       changed.includes('DATA_B') ||
-      changed.includes('channelOrder')
+      changed.includes('channelOrder') ||
+      changed.includes('channelOrderPreview')
     ) {
       renderReadouts();
     }
@@ -50,7 +47,8 @@ export function mountReadouts() {
       changed.includes('active') ||
       changed.includes('compareEnabled') ||
       changed.includes('DATA_B') ||
-      changed.includes('channelOrder')
+      changed.includes('channelOrder') ||
+      changed.includes('channelOrderPreview')
     ) {
       updateReadouts();
     }
