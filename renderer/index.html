@@ -142,29 +142,26 @@
     <div class="params-search"><input type="text" id="searchBox" placeholder="поиск параметров…"></div>
     <div class="params-tools">
       <button class="mini-btn" id="exportVirtualBtn" title="Экспорт виртуальных каналов (Boost, AFRError, InjDutyCalc) в CSV">V-CSV</button>
-    </div>
-    <div class="params-list" id="paramsList"></div>
-  </div>
-
-  <div class="graph-wrap">
-    <div class="graph-main">
       <div class="zoom-controls">
         <button class="zoom-btn" id="zoomInBtn" title="Приблизить">+</button>
         <button class="zoom-btn" id="zoomOutBtn" title="Отдалить">−</button>
         <button class="zoom-btn reset" id="zoomResetBtn" title="Сбросить зум">1×</button>
       </div>
+    </div>
+    <div class="params-list" id="paramsList"></div>
+  </div>
 
-      <div class="graph-canvas-holder" id="canvasHolder">
-        <canvas id="chart"></canvas>
-        <div class="delta-panel" id="deltaPanel"></div>
-        <div class="tooltip" id="tooltip"></div>
-        <div class="empty-state" id="emptyState">
-          <div id="emptyStateContent">
-            <b>Данные не загружены</b>
-            <div style="margin-top:4px;">Перетащите .mlg / .msl / .csv / .json</div>
-            <button id="emptyLoadBtn">Открыть файл</button>
-            <div class="empty-recent" id="emptyRecent"></div>
-          </div>
+  <div class="graph-wrap">
+    <div class="graph-canvas-holder" id="canvasHolder">
+      <canvas id="chart"></canvas>
+      <div class="delta-panel" id="deltaPanel"></div>
+      <div class="tooltip" id="tooltip"></div>
+      <div class="empty-state" id="emptyState">
+        <div id="emptyStateContent">
+          <b>Данные не загружены</b>
+          <div style="margin-top:4px;">Перетащите .mlg / .msl / .csv / .json</div>
+          <button id="emptyLoadBtn">Открыть файл</button>
+          <div class="empty-recent" id="emptyRecent"></div>
         </div>
       </div>
     </div>
