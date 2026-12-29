@@ -33,6 +33,7 @@ export function saveSession(state) {
           return s ? s.name : null;
         })
         .filter(Boolean),
+      channelOrder: computeChannelOrderNames(state),
       engineConfig: state.ENGINE_CONFIG || null,
       tableXAxis: state.tableXAxis,
       tableYAxis: state.tableYAxis,
@@ -71,4 +72,30 @@ function computeCurrentTime(state) {
 function computeCursorTime(state, cursor) {
   if (cursor === null || cursor === undefined || !Number.isFinite(cursor)) return null;
   return computeCurrentTime({ ...state, currentFloatIndex: cursor });
+}
+
+function computeChannelOrderNames(state) {
+  const orderKeys = (state.channelOrder && state.channelOrder.length)
+    ? state.channelOrder
+    : (state.DATA?.series || []).map(s => s.key);
+
+  const names = [];
+  const seen = new Set();
+
+  for (const key of orderKeys) {
+    const s = state.seriesByKey?.[key];
+    if (s && s.name && !seen.has(s.name)) {
+      seen.add(s.name);
+      names.push(s.name);
+    }
+  }
+
+  for (const s of (state.DATA?.series || [])) {
+    if (s && s.name && !seen.has(s.name)) {
+      seen.add(s.name);
+      names.push(s.name);
+    }
+  }
+
+  return names;
 }
