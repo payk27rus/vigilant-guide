@@ -839,9 +839,21 @@ h1 span {
   gap: 6px;
 }
 
+/* Основная область: колонка зума слева + canvas справа */
+.graph-main {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
 .graph-canvas-holder {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
   min-height: 0;
   background: var(--panel);
   border: 1px solid var(--border);
@@ -855,38 +867,45 @@ h1 span {
   height: 100%;
 }
 
-/* ===== ЗУМ: ГОРИЗОНТАЛЬНО, СВЕРХУ СЛЕВА ===== */
+/* ===== ЗУМ: ВЕРТИКАЛЬНАЯ КОЛОНКА СЛЕВА ОТ ГРАФИКА ===== */
 .zoom-controls {
-  position: absolute;
-  top: 6px;
-  left: 10px;
-  z-index: 5;
+  flex: 0 0 28px;
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   align-items: center;
+  justify-content: flex-start;
   gap: 4px;
+  padding-top: 4px;
+  box-sizing: border-box;
 }
 
 .zoom-btn {
-  background: rgba(14, 18, 24, 0.85);
+  background: linear-gradient(180deg, #1a212b 0%, #141920 100%);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   border-radius: 6px;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   cursor: pointer;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   text-align: center;
   padding: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
 }
 
 .zoom-btn:hover {
+  background: linear-gradient(180deg, #232c38 0%, #1a222c 100%);
   border-color: rgba(255, 255, 255, 0.25);
   color: #ffffff;
+}
+
+.zoom-btn:active {
+  transform: translateY(1px) scale(0.96);
 }
 
 .zoom-btn.reset {
@@ -897,7 +916,7 @@ h1 span {
 .delta-panel {
   position: absolute;
   top: 12px;
-  right: 48px;
+  right: 12px;
   z-index: 7;
   background: rgba(10, 12, 16, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.1);
