@@ -26,6 +26,7 @@ import {
   loadRecent, addRecent, removeRecent, clearRecent,
 } from './core/recent.mjs';
 import { loadSession, saveSession, clearSession } from './core/session.mjs';
+import { orderKeysFromNames } from './core/order.mjs';
 import { mountParams } from './ui/params.mjs';
 import { mountReadouts } from './ui/readouts.mjs';
 import { mountTable } from './ui/table.mjs';
@@ -163,6 +164,7 @@ subscribe((state, changed) => {
     'currentFloatIndex', 'active', 'DATA', 'zoomFactor', 'panOffset',
     'viewMode', 'cursorA', 'cursorB', 'events', 'ENGINE_CONFIG',
     'compareEnabled', 'compareMode', 'DATA_B', 'N_B', 'seriesByKey_B',
+    'channelOrder',
   ].some(k => changed.includes(k))) {
     requestAnimationFrame(drawChart);
   }
@@ -178,6 +180,7 @@ const SESSION_KEYS = [
   'fileName', 'filePath',
   'tableXAxis', 'tableYAxis', 'tableCellChannelName',
   'tableBinsX', 'tableBinsY', 'ms3TableType', 'DATA',
+  'channelOrder',
 ];
 
 function scheduleSaveSession() {
@@ -521,6 +524,7 @@ if (hkOverlay) hkOverlay.addEventListener('click', closeHotkeysModal);
 async function handleFileLoad(file, sourcePath = '', opts = {}) {
   if (!file) return;
   const restoreSession = opts.restoreSession || null;
+
   try {
     const data = await parseFile(file);
 
@@ -532,6 +536,11 @@ async function handleFileLoad(file, sourcePath = '', opts = {}) {
     if (!data.time || data.time.length === 0) throw new Error('Файл не содержит данных');
 
     const seriesByKey = prepareSeries(data, 'p');
+
+    let channelOrderKeys = data.series.map(s => s.key);
+    if (restoreSession && Array.isArray(restoreSession.channelOrder) && restoreSession.channelOrder.length) {
+      channelOrderKeys = orderKeysFromNames(data.series, restoreSession.channelOrder);
+    }
 
     const active = new Set();
     if (restoreSession && Array.isArray(restoreSession.activeChannels)) {
@@ -580,6 +589,7 @@ async function handleFileLoad(file, sourcePath = '', opts = {}) {
       DATA: data,
       N: data.time.length,
       seriesByKey,
+      channelOrder: channelOrderKeys,
       active,
       currentFloatIndex,
       cursorA,
