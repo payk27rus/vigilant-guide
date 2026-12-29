@@ -3,7 +3,6 @@ export function moveKeyInOrder(order, draggedKey, targetKey, after) {
   if (draggedKey === targetKey) return order.slice();
 
   const without = order.filter(k => k !== draggedKey);
-
   if (targetKey == null) return [...without, draggedKey];
 
   const idx = without.indexOf(targetKey);
@@ -42,4 +41,16 @@ export function orderKeysFromNames(series, savedNames) {
   }
 
   return result;
+}
+
+export function sortKeysByOrder(keys, order) {
+  const arr = [...(keys || [])];
+  if (!Array.isArray(order) || order.length === 0) return arr;
+
+  const idx = new Map(order.map((k, i) => [k, i]));
+  return arr.sort((a, b) => {
+    const ia = idx.has(a) ? idx.get(a) : 1e9;
+    const ib = idx.has(b) ? idx.get(b) : 1e9;
+    return ia - ib;
+  });
 }
