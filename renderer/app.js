@@ -356,6 +356,7 @@ function drawChart() {
       w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
       series: seriesForRender, cursorA, cursorB, events,
       compare: compareCtx,
+      time: state.DATA.time,
     });
     return;
   }
@@ -364,6 +365,7 @@ function drawChart() {
     w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
     series: seriesForRender, cursorA, cursorB, events,
     compare: compareCtx,
+    time: state.DATA.time,
   });
 }
 
