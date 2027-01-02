@@ -1403,3 +1403,41 @@ h1 span {
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+
+/* ===== Статистика диапазона A…B ===== */
+.delta-panel {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.dp-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+.dp-stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #8b949e;
+  padding-left: 10px;
+  margin-top: -2px;
+  margin-bottom: 2px;
+}
+
+.dp-stats .stats-label {
+  color: #6e7681;
+  white-space: nowrap;
+}
+
+.dp-stats .stats-val {
+  font-variant-numeric: tabular-nums;
+  color: #b9c4d0;
+  text-align: right;
+}
