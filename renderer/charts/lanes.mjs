@@ -1,6 +1,7 @@
 import { xForIndex, interpolateValue, findFloatIndexForTimeIn } from './viewport.mjs';
 import { interpolateTimeAt } from '../core/compare.mjs';
 import { drawTimeGridAndAxis } from './timeaxis.mjs';
+import { getThresholdLines } from './thresholds.mjs';
 
 function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -130,6 +131,43 @@ function drawCompareLine(ctx, sB, timeA, timeB, N_A, N_B, w, pad, panOffset, zoo
   ctx.restore();
 }
 
+function drawThresholdsForLane(ctx, thresholds, name, unit, min, max, yFor, x0, usableW, laneH, clip, showLabels) {
+  if (!thresholds) return;
+  const lines = getThresholdLines(name, unit, min, max, thresholds);
+  if (!lines.length) return;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(clip.x, clip.y, clip.w, clip.h);
+  ctx.clip();
+
+  ctx.setLineDash([4, 3]);
+  ctx.lineWidth = 1;
+  for (const ln of lines) {
+    const y = yFor(ln.value);
+    ctx.strokeStyle = ln.color;
+    ctx.beginPath();
+    ctx.moveTo(x0 + 2, y);
+    ctx.lineTo(x0 + usableW - 2, y);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  if (showLabels && laneH >= 40) {
+    ctx.font = '9px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'bottom';
+    for (const ln of lines) {
+      const y = yFor(ln.value);
+      if (y < clip.y + 12 || y > clip.y + clip.h - 2) continue;
+      ctx.fillStyle = ln.color;
+      ctx.fillText(ln.label, x0 + usableW - 6, y - 1);
+    }
+  }
+
+  ctx.restore();
+}
+
 export function renderLanes(ctx, opts) {
   const {
     w, h, pad, N,
@@ -138,6 +176,7 @@ export function renderLanes(ctx, opts) {
     time = null,
     cursorA = null, cursorB = null, events = [],
     compare = null,
+    thresholds = null,
   } = opts;
 
   const usableW = w - pad.left - pad.right;
@@ -254,6 +293,19 @@ export function renderLanes(ctx, opts) {
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
+
+      drawThresholdsForLane(
+        ctx, thresholds, s.name, s.unit, combinedMin, combinedMax, yForA,
+        x0, usableW, laneH,
+        { x: x0 + 1, y: aTop, w: usableW - 2, h: aH },
+        true
+      );
+      drawThresholdsForLane(
+        ctx, thresholds, s.name, s.unit, combinedMin, combinedMax, yForB,
+        x0, usableW, laneH,
+        { x: x0 + 1, y: bTop, w: usableW - 2, h: bH },
+        false
+      );
     } else {
       const rawSpan = (combinedMax - combinedMin) || 1;
       const vMin = combinedMin - rawSpan * 0.08;
@@ -312,6 +364,13 @@ export function renderLanes(ctx, opts) {
           ctx.stroke();
         }
       }
+
+      drawThresholdsForLane(
+        ctx, thresholds, s.name, s.unit, combinedMin, combinedMax, yForVal,
+        x0, usableW, laneH,
+        { x: x0 + 1, y: innerTop, w: usableW - 2, h: innerH },
+        true
+      );
     }
 
     const showPill = laneH >= 26;
