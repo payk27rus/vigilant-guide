@@ -65,6 +65,7 @@ const hotkeysBtn = $('hotkeysBtn');
 const hotkeysModal = $('hotkeysModal');
 const hkOverlay = $('hkOverlay');
 const hkCloseBtn = $('hkCloseBtn');
+const tooltipEl = $('tooltip');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
@@ -171,6 +172,9 @@ subscribe((state, changed) => {
   ].some(k => changed.includes(k))) {
     requestAnimationFrame(drawChart);
   }
+  if (['zoomFactor', 'panOffset', 'viewMode', 'DATA'].some(k => changed.includes(k))) {
+    hideTooltip();
+  }
 });
 
 /* ===== СОХРАНЕНИЕ СЕССИИ ===== */
@@ -212,6 +216,12 @@ function showToast(text) {
   const el = $('toast'); if (!el) return;
   el.textContent = text; el.classList.add('show');
   clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 3000);
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, ch => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[ch]));
 }
 
 function findFloatIndexForTime(t) {
@@ -263,6 +273,123 @@ function prepareSeries(data, prefix) {
   });
   return seriesByKey;
 }
+
+/* ===== HOVER / CLICK ПО ГРАФИКУ ===== */
+
+function getFloatIndexFromMouseX(mouseX) {
+  const state = getState();
+  const { N, zoomFactor, panOffset } = state;
+  if (N === 0) return 0;
+  const rect = holder.getBoundingClientRect();
+  const w = rect.width;
+  const usableW = w - PAD.left - PAD.right;
+  if (usableW <= 0) return 0;
+  const denom = usableW * zoomFactor;
+  const iNorm = ((mouseX - PAD.left - panOffset) / denom) * (N - 1);
+  return Math.max(0, Math.min(N - 1, iNorm));
+}
+
+function hideTooltip() {
+  if (tooltipEl) tooltipEl.style.display = 'none';
+}
+
+function updateTooltipAt(clientX, clientY) {
+  const state = getState();
+  if (!tooltipEl || state.N === 0 || state.viewMode === 'gauges') {
+    hideTooltip();
+    return;
+  }
+
+  const rect = holder.getBoundingClientRect();
+  const mouseX = clientX - rect.left;
+  const mouseY = clientY - rect.top;
+
+  if (
+    mouseX < PAD.left || mouseX > rect.width - PAD.right ||
+    mouseY < PAD.top || mouseY > rect.height - PAD.bottom
+  ) {
+    hideTooltip();
+    return;
+  }
+
+  const fIdx = getFloatIndexFromMouseX(mouseX);
+  const t = interpolateTimeAt(state.DATA.time, state.N, fIdx);
+
+  const order = (state.channelOrderPreview && state.channelOrderPreview.length)
+    ? state.channelOrderPreview
+    : (state.channelOrder || []);
+  const activeKeys = sortKeysByOrder([...state.active], order);
+
+  const rows = [];
+  for (const key of activeKeys) {
+    const s = state.seriesByKey[key];
+    if (!s) continue;
+
+    const v = interpolateValue(s.values, fIdx, state.N);
+    const span = s.max - s.min;
+    const digits = span < 3 ? 2 : span < 50 ? 1 : 0;
+
+    let bVal = null;
+    if (state.compareEnabled && state.DATA_B?.time?.length && state.N_B > 0) {
+      const sb = findMatchingSeriesByName(state.seriesByKey_B, s.name);
+      if (sb) {
+        const fB = findFloatIndexForTimeIn(state.DATA_B.time, state.N_B, t);
+        bVal = interpolateValue(sb.values, fB, state.N_B);
+      }
+    }
+
+    rows.push({
+      name: s.name,
+      unit: s.unit || '',
+      color: s.color,
+      value: v,
+      valueB: bVal,
+      digits,
+    });
+  }
+
+  const maxRows = 12;
+  let html = `<div class="tt-time">t = ${t.toFixed(3)} с</div>`;
+  for (let i = 0; i < Math.min(rows.length, maxRows); i++) {
+    const r = rows[i];
+    const valStr = (r.value === null || !Number.isFinite(r.value))
+      ? '—'
+      : r.value.toFixed(r.digits);
+    const unitStr = r.unit ? ' ' + r.unit : '';
+
+    let cmpHtml = '';
+    if (r.valueB !== null) {
+      const bStr = Number.isFinite(r.valueB) ? r.valueB.toFixed(r.digits) : '—';
+      cmpHtml = `<span class="tt-cmp">B: ${bStr}</span>`;
+    }
+
+    html += `<div class="tt-row">
+      <span class="tt-dot" style="background:${r.color}"></span>
+      <span class="tt-name">${escapeHtml(r.name)}</span>
+      <span class="tt-val">${valStr}${escapeHtml(unitStr)}</span>
+      ${cmpHtml}
+    </div>`;
+  }
+  if (rows.length > maxRows) {
+    html += `<div class="tt-more">+${rows.length - maxRows} каналов…</div>`;
+  }
+
+  tooltipEl.innerHTML = html;
+  tooltipEl.style.display = 'block';
+
+  const ttW = tooltipEl.offsetWidth;
+  const ttH = tooltipEl.offsetHeight;
+  let left = mouseX + 14;
+  let top = mouseY + 14;
+  if (left + ttW > rect.width - 8) left = mouseX - ttW - 14;
+  if (top + ttH > rect.height - 8) top = mouseY - ttH - 14;
+  if (left < 8) left = 8;
+  if (top < 8) top = 8;
+  tooltipEl.style.left = left + 'px';
+  tooltipEl.style.top = top + 'px';
+}
+
+/* ===== ОТРИСОВКА ===== */
 
 function drawChart() {
   const state = getState();
@@ -370,12 +497,6 @@ function drawChart() {
 }
 
 /* ===== НЕДАВНИЕ ФАЙЛЫ ===== */
-
-function escapeHtml(s) {
-  return String(s ?? '').replace(/[&<>"']/g, ch => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[ch]));
-}
 
 function formatRecentTime(ts) {
   try {
@@ -534,6 +655,8 @@ if (hkOverlay) hkOverlay.addEventListener('click', closeHotkeysModal);
 
 async function handleFileLoad(file, sourcePath = '', opts = {}) {
   if (!file) return;
+  hideTooltip();
+
   const restoreSession = opts.restoreSession || null;
 
   try {
@@ -913,10 +1036,46 @@ window.addEventListener('drop', (e) => {
   }
 });
 
+/* ===== СОБЫТИЯ МЫШИ НА ГРАФИКЕ ===== */
+
+holder.addEventListener('mousemove', (e) => {
+  const state = getState();
+  if (state.N === 0 || state.viewMode === 'gauges') {
+    hideTooltip();
+    return;
+  }
+  if (e.target instanceof Element && e.target.closest('#deltaPanel')) {
+    hideTooltip();
+    return;
+  }
+  updateTooltipAt(e.clientX, e.clientY);
+});
+
+holder.addEventListener('mouseleave', () => {
+  hideTooltip();
+});
+
+holder.addEventListener('click', (e) => {
+  const state = getState();
+  if (state.N === 0 || state.viewMode === 'gauges') return;
+  if (e.target instanceof Element && e.target.closest('#deltaPanel')) return;
+
+  const rect = holder.getBoundingClientRect();
+  const mouseX = e.clientX - rect.left;
+  const mouseY = e.clientY - rect.top;
+  if (mouseX < PAD.left || mouseX > rect.width - PAD.right) return;
+  if (mouseY < PAD.top || mouseY > rect.height - PAD.bottom) return;
+
+  const fIdx = getFloatIndexFromMouseX(mouseX);
+  stopPlaying();
+  setFloatIndex(fIdx);
+});
+
 holder.addEventListener('wheel', (e) => {
   const state = getState();
   if (state.N === 0 || state.viewMode === 'gauges') return;
   e.preventDefault();
+  hideTooltip();
   const rect = holder.getBoundingClientRect();
   const mouseX = e.clientX - rect.left;
   const result = zoomAtCursor(state.zoomFactor, state.panOffset, mouseX, rect.width, PAD, e.deltaY);
@@ -926,11 +1085,13 @@ holder.addEventListener('wheel', (e) => {
 
 holder.ondblclick = () => {
   if (getState().viewMode === 'gauges') return;
+  hideTooltip();
   setState({ zoomFactor: 1, panOffset: 0 });
   zoomIndicator.textContent = '1.0×';
 };
 
 $('zoomInBtn').onclick = () => {
+  hideTooltip();
   const state = getState();
   const z = Math.min(50, state.zoomFactor * 1.4);
   const rect = holder.getBoundingClientRect();
@@ -939,6 +1100,7 @@ $('zoomInBtn').onclick = () => {
   zoomIndicator.textContent = z.toFixed(1) + '×';
 };
 $('zoomOutBtn').onclick = () => {
+  hideTooltip();
   const state = getState();
   const z = Math.max(0.1, state.zoomFactor / 1.4);
   const rect = holder.getBoundingClientRect();
@@ -947,11 +1109,13 @@ $('zoomOutBtn').onclick = () => {
   zoomIndicator.textContent = z.toFixed(1) + '×';
 };
 $('zoomResetBtn').onclick = () => {
+  hideTooltip();
   setState({ zoomFactor: 1, panOffset: 0 });
   zoomIndicator.textContent = '1.0×';
 };
 
 panSlider.oninput = () => {
+  hideTooltip();
   const state = getState();
   if (state.N === 0) return;
   const rect = holder.getBoundingClientRect();
@@ -1237,7 +1401,10 @@ if (exportTableBtn) {
   });
 }
 
-window.addEventListener('resize', () => requestAnimationFrame(drawChart));
+window.addEventListener('resize', () => {
+  hideTooltip();
+  requestAnimationFrame(drawChart);
+});
 
 if (window.electronAPI && window.electronAPI.isElectron) {
   window.electronAPI.onTriggerOpen(openLogDialog);
