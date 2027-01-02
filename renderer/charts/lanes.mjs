@@ -1,5 +1,6 @@
 import { xForIndex, interpolateValue, findFloatIndexForTimeIn } from './viewport.mjs';
 import { interpolateTimeAt } from '../core/compare.mjs';
+import { drawTimeGridAndAxis } from './timeaxis.mjs';
 
 function roundRectPath(ctx, x, y, w, h, r) {
   const rr = Math.min(r, w / 2, h / 2);
@@ -24,6 +25,8 @@ function fmt(v, digits) {
 
 function drawEvents(ctx, events, w, h, pad, N, panOffset, zoomFactor) {
   if (!events || !events.length) return;
+  let lastLabelX = -Infinity;
+
   for (const ev of events) {
     const x = xForIndex(ev.index, N, w, pad, panOffset, zoomFactor);
     if (x < pad.left - 6 || x > w - pad.right + 6) continue;
@@ -47,14 +50,27 @@ function drawEvents(ctx, events, w, h, pad, N, panOffset, zoomFactor) {
     ctx.lineTo(x, pad.top + 7);
     ctx.closePath();
     ctx.fill();
+
+    if (Number.isFinite(ev.time) && Math.abs(x - lastLabelX) >= 44) {
+      lastLabelX = x;
+      ctx.save();
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.75;
+      ctx.font = '9px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(ev.time.toFixed(2) + 's', x, 1);
+      ctx.restore();
+    }
   }
 }
 
-function drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB) {
-  const draw = (c, color, label) => {
+function drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB, time) {
+  const draw = (c, color, letter) => {
     if (!Number.isFinite(c)) return;
     const x = xForIndex(c, N, w, pad, panOffset, zoomFactor);
     if (x < pad.left || x > w - pad.right) return;
+
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;
     ctx.setLineDash([6, 3]);
@@ -63,6 +79,13 @@ function drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB)
     ctx.lineTo(x, h - pad.bottom);
     ctx.stroke();
     ctx.setLineDash([]);
+
+    let label = letter;
+    if (time && time.length) {
+      const t = interpolateTimeAt(time, N, c);
+      if (Number.isFinite(t)) label = `${letter} ${t.toFixed(2)}s`;
+    }
+
     ctx.fillStyle = color;
     ctx.font = '700 10px system-ui, sans-serif';
     ctx.textAlign = 'left';
@@ -112,6 +135,7 @@ export function renderLanes(ctx, opts) {
     w, h, pad, N,
     currentFloatIndex, panOffset, zoomFactor,
     series,
+    time = null,
     cursorA = null, cursorB = null, events = [],
     compare = null,
   } = opts;
@@ -330,8 +354,12 @@ export function renderLanes(ctx, opts) {
     }
   });
 
+  if (time && N > 0) {
+    drawTimeGridAndAxis(ctx, { w, h, pad, N, time, panOffset, zoomFactor });
+  }
+
   drawEvents(ctx, events, w, h, pad, N, panOffset, zoomFactor);
-  drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB);
+  drawABLines(ctx, w, h, pad, N, panOffset, zoomFactor, cursorA, cursorB, time);
 
   ctx.strokeStyle = 'rgba(255,176,32,0.8)';
   ctx.lineWidth = 1.2;
