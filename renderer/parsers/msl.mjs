@@ -27,7 +27,8 @@ function parseNumber(s) {
   return NaN;
 }
 
-export function parseMSL(text) {
+export function parseMSL(text, opts = {}) {
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
   if (typeof text !== 'string') throw new Error('MSL: ожидается строка');
 
   const rawLines = text.split(/\r?\n/);
@@ -37,7 +38,8 @@ export function parseMSL(text) {
 
   if (lines.length < 2) throw new Error('MSL: файл пуст');
 
-  // Ищем строку заголовка: содержит "Time" (или "time") и несколько колонок
+  if (onProgress) onProgress(0.03);
+
   let headerIdx = -1;
   for (let i = 0; i < Math.min(lines.length, 10); i++) {
     const cells = splitLine(lines[i]);
@@ -89,6 +91,10 @@ export function parseMSL(text) {
       const v = parseNumber(cells[m.idx]);
       seriesValues[j].push(isNaN(v) ? null : v);
     });
+
+    if (onProgress && (i % 4096) === 0) {
+      onProgress(0.06 + 0.88 * (i / lines.length));
+    }
   }
 
   if (time.length === 0) throw new Error('MSL: нет данных');
@@ -100,6 +106,8 @@ export function parseMSL(text) {
     category: 'MSL',
     values: toFloat32(seriesValues[i]),
   }));
+
+  if (onProgress) onProgress(1);
 
   return {
     time: toFloat64(time),
