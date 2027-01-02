@@ -355,4 +355,142 @@ export async function buildChartPng(state, opts = {}) {
       if (compareCtx) {
         const sb = findMatchingSeriesByName(seriesByKey_B, s.name);
         if (sb) {
-          item
+          item.compareSeries = {
+            name: sb.name, unit: sb.unit || '', color: sb.color,
+            values: sb.values, min: sb.min, max: sb.max,
+            indices: decimateIndices(sb.values, N_B, buckets),
+          };
+          item.min = Math.min(item.min, sb.min);
+          item.max = Math.max(item.max, sb.max);
+        }
+      }
+      baseSeries.push(item);
+    }
+
+    const clampedPan = clampPan(panOffset, sourceWidth, exportPad, zoomFactor);
+    const exportPan = normalizePanForWidth(
+      clampedPan, sourceWidth, exportPad, chartW, exportPad, zoomFactor
+    );
+
+    ctx.save();
+    ctx.translate(12, chartPanelY);
+
+    if (viewMode === 'gauges') {
+      const tCur = interpolateTimeAt(DATA.time, N, currentFloatIndex);
+      const gaugeSeries = baseSeries.map(item => {
+        if (!item.compareSeries || !compareCtx) return item;
+        const fB = findFloatIndexForTimeIn(DATA_B.time, N_B, tCur);
+        const bVal = interpolateValue(item.compareSeries.values, fB, N_B);
+        return { ...item, compareValue: bVal };
+      });
+      renderGauges(ctx, {
+        w: chartW, h: chartHeight, N,
+        currentFloatIndex,
+        series: gaugeSeries,
+        thresholds,
+      });
+    } else if (viewMode === 'lanes') {
+      const seriesForRender = baseSeries.map(s => ({
+        ...s,
+        indices: decimateIndices(s.values, N, buckets),
+      }));
+      renderLanes(ctx, {
+        w: chartW, h: chartHeight, pad: exportPad, N,
+        currentFloatIndex,
+        panOffset: exportPan, zoomFactor,
+        series: seriesForRender,
+        cursorA, cursorB, events,
+        compare: compareCtx,
+        time: DATA.time,
+      });
+    } else {
+      const seriesForRender = baseSeries.map(s => ({
+        ...s,
+        indices: decimateIndices(s.values, N, buckets),
+      }));
+      renderChart(ctx, {
+        w: chartW, h: chartHeight, pad: exportPad, N,
+        currentFloatIndex,
+        panOffset: exportPan, zoomFactor,
+        series: seriesForRender,
+        cursorA, cursorB, events,
+        compare: compareCtx,
+        time: DATA.time,
+      });
+    }
+
+    ctx.restore();
+  } else {
+    ctx.fillStyle = TEXT_DIM;
+    ctx.font = '14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Нет данных для отображения', 12 + chartW / 2, chartPanelY + chartHeight / 2);
+    ctx.textAlign = 'left';
+  }
+
+  if (isChart) {
+    const legendY = chartPanelY + chartHeight + 8;
+    ctx.font = '12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    if (legendItems.length === 0) {
+      ctx.fillStyle = TEXT_DIM;
+      ctx.fillText('Активные каналы не выбраны', 18, legendY + 10);
+    } else {
+      let idx = 0;
+      for (const item of legendItems) {
+        const row = Math.floor(idx / perRow);
+        const col = idx % perRow;
+        const colW = (width - 36) / perRow;
+        const x = 18 + col * colW;
+        const y = legendY + row * 22 + 10;
+
+        ctx.fillStyle = item.color;
+        ctx.beginPath();
+        ctx.arc(x + 5, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = TEXT_COLOR;
+        ctx.fillText(item.name, x + 14, y);
+        const nameW = ctx.measureText(item.name).width;
+
+        ctx.fillStyle = TEXT_DIM;
+        ctx.fillText(`: ${item.value}${item.unit ? ' ' + item.unit : ''}`, x + 14 + nameW, y);
+        idx++;
+      }
+    }
+  }
+
+  if (hasSummary) {
+    const summaryY = chartPanelY + chartHeight + legendH + 8;
+    drawSummaryPanel(ctx, {
+      x: 12,
+      y: summaryY,
+      w: chartW,
+      h: summaryH - 8,
+      ab, ev,
+      DATA, N, events,
+    });
+  }
+
+  const footerY = totalH - footerH + 13;
+  ctx.fillStyle = TEXT_DIM;
+  ctx.font = '11px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  ctx.fillText(`Сгенерировано LogEX · ${new Date().toLocaleString('ru-RU')}`, 18, footerY);
+  ctx.textAlign = 'right';
+  ctx.fillText(
+    viewMode === 'gauges' ? 'Приборы' : `Zoom ${zoomFactor.toFixed(1)}×`,
+    width - 18, footerY
+  );
+  ctx.textAlign = 'left';
+
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob(b => b ? resolve(b) : reject(new Error('canvas.toBlob вернул null')), 'image/png');
+  });
+  const buf = await blob.arrayBuffer();
+
+  return {
+    bytes: new Uint8Array(buf),
+    filename: buildExportFilename(fileName),
+    width: canvas.width,
+    height: canvas.height,
+  };
+}
