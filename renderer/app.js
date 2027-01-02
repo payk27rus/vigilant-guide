@@ -489,6 +489,7 @@ function drawChart() {
       series: seriesForRender, cursorA, cursorB, events,
       compare: compareCtx,
       time: state.DATA.time,
+      thresholds: ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS,
     });
   } else {
     renderChart(ctx, {
