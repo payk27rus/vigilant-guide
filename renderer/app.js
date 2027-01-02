@@ -10,6 +10,7 @@ import {
 import { renderChart } from './charts/chart.mjs';
 import { renderGauges } from './charts/gauge.mjs';
 import { renderLanes } from './charts/lanes.mjs';
+import { renderMinimap } from './charts/minimap.mjs';
 import {
   loadConfig, saveConfig,
   DEFAULT_THRESHOLDS, DEFAULT_CAMSHAFT, DEFAULT_CAM_PHASE,
@@ -38,6 +39,7 @@ import { mountPeaks } from './ui/peaks.mjs';
 import { mountExport } from './ui/export.mjs';
 import { mountCursors } from './ui/cursors.mjs';
 import { mountEvents } from './ui/events.mjs';
+import { mountMinimap } from './ui/minimap.mjs';
 
 const PAD = DEFAULT_PAD;
 const $ = id => document.getElementById(id);
@@ -66,6 +68,8 @@ const hotkeysModal = $('hotkeysModal');
 const hkOverlay = $('hkOverlay');
 const hkCloseBtn = $('hkCloseBtn');
 const tooltipEl = $('tooltip');
+const minimapWrap = $('minimapWrap');
+const minimapCanvas = $('minimap');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
@@ -116,6 +120,7 @@ safeMount('peaks', mountPeaks);
 safeMount('export', () => mountExport({ showToast }));
 safeMount('cursors', mountCursors);
 safeMount('events', mountEvents);
+safeMount('minimap', mountMinimap);
 
 function syncViewButtons(mode) {
   viewButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
@@ -450,6 +455,7 @@ function drawChart() {
   if (viewMode === 'gauges') {
     if (zoomControlsEl) zoomControlsEl.style.display = 'none';
     panSliderWrap.style.display = 'none';
+    if (minimapWrap) minimapWrap.classList.remove('visible');
     if (N > 0) {
       const tCur = interpolateTimeAt(state.DATA.time, N, currentFloatIndex);
       const gaugeSeries = baseSeries.map(item => {
@@ -468,6 +474,7 @@ function drawChart() {
   }
 
   if (zoomControlsEl) zoomControlsEl.style.display = '';
+  if (minimapWrap) minimapWrap.classList.add('visible');
 
   const clampedPan = clampPan(panOffset, w, PAD, zoomFactor);
   if (zoomFactor <= 1) panSliderWrap.style.display = 'none';
@@ -485,15 +492,18 @@ function drawChart() {
       compare: compareCtx,
       time: state.DATA.time,
     });
-    return;
+  } else {
+    renderChart(ctx, {
+      w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
+      series: seriesForRender, cursorA, cursorB, events,
+      compare: compareCtx,
+      time: state.DATA.time,
+    });
   }
 
-  renderChart(ctx, {
-    w, h, pad: PAD, N, currentFloatIndex, panOffset: clampedPan, zoomFactor,
-    series: seriesForRender, cursorA, cursorB, events,
-    compare: compareCtx,
-    time: state.DATA.time,
-  });
+  if (minimapCanvas) {
+    renderMinimap(minimapCanvas, state, { mainW: w, pad: PAD });
+  }
 }
 
 /* ===== НЕДАВНИЕ ФАЙЛЫ ===== */
