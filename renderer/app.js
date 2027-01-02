@@ -4,7 +4,6 @@ import { decimateIndices } from './charts/decimate.mjs';
 import {
   DEFAULT_PAD,
   decimationBuckets, clampPan, zoomAtCursor,
-  sliderFromPan, panFromSlider,
   interpolateValue, findFloatIndexForTimeIn,
 } from './charts/viewport.mjs';
 import { renderChart } from './charts/chart.mjs';
@@ -46,7 +45,7 @@ const $ = id => document.getElementById(id);
 
 const scrubber = $('scrubber'), curTimeEl = $('curTime'), totalTimeEl = $('totalTime'), playBtn = $('playBtn');
 const speedSelect = $('speedSelect'), holder = $('canvasHolder'), canvas = $('chart'), ctx = canvas.getContext('2d');
-const emptyState = $('emptyState'), panSlider = $('panSlider'), panSliderWrap = $('panSliderWrap');
+const emptyState = $('emptyState');
 const zoomIndicator = $('zoomIndicator');
 const zoomControlsEl = document.querySelector('.zoom-controls');
 const viewButtons = document.querySelectorAll('#viewSwitch .view-btn');
@@ -454,7 +453,6 @@ function drawChart() {
 
   if (viewMode === 'gauges') {
     if (zoomControlsEl) zoomControlsEl.style.display = 'none';
-    panSliderWrap.style.display = 'none';
     if (minimapWrap) minimapWrap.classList.remove('visible');
     if (N > 0) {
       const tCur = interpolateTimeAt(state.DATA.time, N, currentFloatIndex);
@@ -477,8 +475,6 @@ function drawChart() {
   if (minimapWrap) minimapWrap.classList.add('visible');
 
   const clampedPan = clampPan(panOffset, w, PAD, zoomFactor);
-  if (zoomFactor <= 1) panSliderWrap.style.display = 'none';
-  else { panSliderWrap.style.display = 'flex'; panSlider.value = sliderFromPan(clampedPan, w, PAD, zoomFactor); }
 
   const seriesForRender = baseSeries.map(s => ({
     ...s,
@@ -1122,15 +1118,6 @@ $('zoomResetBtn').onclick = () => {
   hideTooltip();
   setState({ zoomFactor: 1, panOffset: 0 });
   zoomIndicator.textContent = '1.0×';
-};
-
-panSlider.oninput = () => {
-  hideTooltip();
-  const state = getState();
-  if (state.N === 0) return;
-  const rect = holder.getBoundingClientRect();
-  const newPan = panFromSlider(panSlider.value, rect.width, PAD, state.zoomFactor);
-  setState({ panOffset: newPan });
 };
 
 /* ===== МЕНЮ НАСТРОЕК ===== */
