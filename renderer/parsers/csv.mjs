@@ -1,11 +1,14 @@
 import { toFloat32, toFloat64 } from './typed.mjs';
 
-export function parseCSV(text) {
+export function parseCSV(text, opts = {}) {
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
   if (typeof text !== 'string') throw new Error('CSV: ожидается строка');
   text = text.replace(/^\uFEFF/, '');
 
   const lines = text.split(/\r?\n/).filter(l => l.trim());
   if (lines.length < 2) throw new Error('CSV: файл пуст или содержит только заголовок');
+
+  if (onProgress) onProgress(0.03);
 
   const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') ? ';' : ',');
   const header = splitCsvLine(lines[0], delim);
@@ -25,6 +28,8 @@ export function parseCSV(text) {
     data.series[i] = { key: 'p' + i, name: m.name, unit: m.unit, values: [] };
   });
 
+  if (onProgress) onProgress(0.06);
+
   for (let i = 1; i < lines.length; i++) {
     const cells = splitCsvLine(lines[i], delim);
     const t = parseFloat(cells[timeIdx]);
@@ -34,6 +39,9 @@ export function parseCSV(text) {
       const v = parseFloat(cells[m.idx]);
       data.series[col].values.push(isNaN(v) ? null : v);
     });
+    if (onProgress && (i % 4096) === 0) {
+      onProgress(0.06 + 0.88 * (i / lines.length));
+    }
   }
 
   data.time = toFloat64(data.time);
@@ -41,6 +49,7 @@ export function parseCSV(text) {
     s.values = toFloat32(s.values);
   });
 
+  if (onProgress) onProgress(1);
   return data;
 }
 
