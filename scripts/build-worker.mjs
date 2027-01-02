@@ -19,20 +19,30 @@ for (const f of files) {
 bundle += `
 self.onmessage = (ev) => {
   const { id, kind, ext, buffer, text } = ev.data;
+  const sendProgress = (pct) => {
+    try {
+      const p = Math.max(0, Math.min(1, Number(pct) || 0));
+      self.postMessage({ id, progress: p });
+    } catch {}
+  };
   try {
     let result;
     if (kind === 'msq') {
+      sendProgress(0.2);
       result = parseMSQ(text);
+      sendProgress(1);
     } else {
       switch (ext) {
-        case 'mlg': result = parseMLG(buffer); break;
-        case 'csv': result = parseCSV(text); break;
-        case 'msl': result = parseMSL(text); break;
+        case 'mlg': result = parseMLG(buffer, { onProgress: sendProgress }); break;
+        case 'csv': result = parseCSV(text, { onProgress: sendProgress }); break;
+        case 'msl': result = parseMSL(text, { onProgress: sendProgress }); break;
         case 'json': {
+          sendProgress(0.1);
           const parsed = JSON.parse(text);
           if (!parsed || !Array.isArray(parsed.time) || !Array.isArray(parsed.series)) {
             throw new Error('JSON: ожидается { time: [...], series: [...] }');
           }
+          sendProgress(0.6);
           parsed.time = toFloat64(parsed.time);
           parsed.series = parsed.series.map((s, idx) => ({
             key: s.key || ('p' + idx),
@@ -41,6 +51,7 @@ self.onmessage = (ev) => {
             category: s.category || 'JSON',
             values: toFloat32(Array.isArray(s.values) ? s.values : []),
           }));
+          sendProgress(1);
           result = parsed;
           break;
         }
