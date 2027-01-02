@@ -604,6 +604,23 @@ h1 span {
   cursor: pointer;
 }
 
+.preset-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #0a0e13;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 7px 9px;
+  font-size: 13px;
+}
+
+.preset-name-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(255, 176, 32, 0.2);
+}
+
 .ai-modal {
   position: fixed;
   top: 50%;
@@ -743,6 +760,32 @@ h1 span {
   flex-wrap: nowrap;
 }
 
+/* Пресеты каналов */
+.params-presets {
+  padding: 0 6px 6px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.preset-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: #0a0e13;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  height: 22px;
+  font-size: 10.5px;
+  padding: 0 4px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.preset-select:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
 .params-list {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -878,6 +921,13 @@ h1 span {
 
 .params-tools .mini-btn {
   padding: 2px 6px;
+  font-size: 10px;
+  line-height: 1.2;
+  flex: 0 0 auto;
+}
+
+.params-presets .mini-btn {
+  padding: 2px 5px;
   font-size: 10px;
   line-height: 1.2;
   flex: 0 0 auto;
@@ -1417,6 +1467,12 @@ h1 span {
 .mini-btn:hover {
   background: rgba(255, 176, 32, 0.22);
   border-color: rgba(255, 176, 32, 0.6);
+}
+
+.mini-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+  pointer-events: none;
 }
 
 /* ===== ВКЛАДКИ В МЕНЮ НАСТРОЕК ===== */
