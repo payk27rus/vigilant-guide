@@ -46,7 +46,8 @@ function getFieldType(type, version) {
   return null;
 }
 
-export function parseMLG(buffer) {
+export function parseMLG(buffer, opts = {}) {
+  const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
   const dv = new DataView(buffer);
   const u8 = new Uint8Array(buffer);
   const warnings = [];
@@ -114,6 +115,8 @@ export function parseMLG(buffer) {
     payloadSize += info.size;
   }
 
+  if (onProgress) onProgress(0.05);
+
   let bigIntWarned = false;
 
   const readVal = (o, info) => {
@@ -144,6 +147,7 @@ export function parseMLG(buffer) {
   const dataStride = 4 + payloadSize + 1;
   const markerStride = 4 + 50;
   let o = dataBegin;
+  let recCount = 0;
 
   while (o < buffer.byteLength) {
     const bt = u8[o];
@@ -156,6 +160,11 @@ export function parseMLG(buffer) {
         fo += f.size;
       }
       o += dataStride;
+      recCount++;
+      if (onProgress && (recCount & 2047) === 0) {
+        const pct = 0.05 + 0.9 * Math.min(1, o / Math.max(1, buffer.byteLength));
+        onProgress(pct);
+      }
     } else if (bt === 1) {
       if (o + markerStride > buffer.byteLength) break;
       o += markerStride;
@@ -180,6 +189,8 @@ export function parseMLG(buffer) {
       values: toFloat32(cols[i]),
     });
   });
+
+  if (onProgress) onProgress(1);
 
   return { time: timeArr, series, warnings };
 }
