@@ -6,6 +6,7 @@ import {
   decimationBuckets, clampPan, zoomAtCursor,
   interpolateValue, findFloatIndexForTimeIn,
 } from './charts/viewport.mjs';
+import { selectionZoomState } from './charts/selection.mjs';
 import { renderChart } from './charts/chart.mjs';
 import { renderGauges } from './charts/gauge.mjs';
 import { renderLanes } from './charts/lanes.mjs';
@@ -70,11 +71,21 @@ const hkCloseBtn = $('hkCloseBtn');
 const tooltipEl = $('tooltip');
 const minimapWrap = $('minimapWrap');
 const minimapCanvas = $('minimap');
+const parseProgressEl = $('parseProgress');
+const parseProgressLabel = $('parseProgressLabel');
+const parseProgressBar = $('parseProgressBar');
+const parseProgressPct = $('parseProgressPct');
 
 const decimateCache = new Map();
 let playRAF = null, lastFrameTime = null;
 let currentRecentList = loadRecent();
 let sessionSaveTimer = null;
+
+let dragState = null;
+let selectionBox = null;
+let suppressCanvasClick = false;
+
+let parseProgressActive = false;
 
 /* ===== ИНИЦИАЛИЗАЦИЯ ===== */
 
@@ -125,6 +136,13 @@ safeMount('presets', () => mountPresets({ showToast }));
 
 function syncViewButtons(mode) {
   viewButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
+  if (canvas) {
+    canvas.style.cursor = mode === 'gauges' ? 'default' : 'crosshair';
+  }
+  if (mode === 'gauges') {
+    dragState = null;
+    selectionBox = null;
+  }
 }
 syncViewButtons(getState().viewMode);
 viewButtons.forEach(btn => btn.addEventListener('click', () => setState({ viewMode: btn.dataset.mode })));
@@ -230,6 +248,33 @@ function escapeHtml(s) {
   }[ch]));
 }
 
+/* ===== ИНДИКАТОР ПАРСИНГА ===== */
+
+function showParseProgress(label) {
+  parseProgressActive = true;
+  if (parseProgressEl) {
+    parseProgressEl.classList.add('show', 'indeterminate');
+  }
+  if (parseProgressLabel) parseProgressLabel.textContent = label || 'Разбор лога…';
+  if (parseProgressBar) parseProgressBar.style.width = '35%';
+  if (parseProgressPct) parseProgressPct.textContent = '';
+}
+
+function updateParseProgress(pct) {
+  if (!parseProgressActive) return;
+  const p = Math.max(0, Math.min(1, Number(pct) || 0));
+  if (parseProgressEl) parseProgressEl.classList.remove('indeterminate');
+  if (parseProgressBar) parseProgressBar.style.width = Math.round(p * 100) + '%';
+  if (parseProgressPct) parseProgressPct.textContent = Math.round(p * 100) + '%';
+}
+
+function hideParseProgress() {
+  parseProgressActive = false;
+  if (parseProgressEl) {
+    parseProgressEl.classList.remove('show', 'indeterminate');
+  }
+}
+
 function findFloatIndexForTime(t) {
   const { DATA, N } = getState();
   if (N === 0) return 0;
@@ -280,7 +325,7 @@ function prepareSeries(data, prefix) {
   return seriesByKey;
 }
 
-/* ===== HOVER / CLICK ПО ГРАФИКУ ===== */
+/* ===== HOVER / CLICK / ВЫДЕЛЕНИЕ НА ГРАФИКЕ ===== */
 
 function getFloatIndexFromMouseX(mouseX) {
   const state = getState();
@@ -395,6 +440,55 @@ function updateTooltipAt(clientX, clientY) {
   tooltipEl.style.top = top + 'px';
 }
 
+/* ===== НАВИГАЦИЯ ПО СОБЫТИЯМ ===== */
+
+function jumpToEvent(dir) {
+  const state = getState();
+  if (state.N === 0) return;
+
+  const events = state.events || [];
+  if (!events.length) {
+    showToast('События не найдены');
+    return;
+  }
+
+  const cur = state.currentFloatIndex;
+  let evIdx;
+
+  if (dir > 0) {
+    evIdx = events.findIndex(e => e.index > cur + 0.5);
+    if (evIdx === -1) evIdx = 0;
+  } else {
+    evIdx = -1;
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i].index < cur - 0.5) {
+        evIdx = i;
+        break;
+      }
+    }
+    if (evIdx === -1) evIdx = events.length - 1;
+  }
+
+  const ev = events[evIdx];
+  stopPlaying();
+
+  const rect = holder.getBoundingClientRect();
+  const w = rect.width;
+  const patch = { currentFloatIndex: ev.index };
+
+  if (state.zoomFactor > 1 && state.N > 1 && w > 0) {
+    const usableW = w - PAD.left - PAD.right;
+    const x = PAD.left + state.panOffset + (ev.index / (state.N - 1)) * usableW * state.zoomFactor;
+    if (x < PAD.left + 12 || x > w - PAD.right - 12) {
+      const newPan = (w / 2) - PAD.left - (ev.index / (state.N - 1)) * usableW * state.zoomFactor;
+      patch.panOffset = clampPan(newPan, w, PAD, state.zoomFactor);
+    }
+  }
+
+  setState(patch);
+  showToast(`Событие ${evIdx + 1}/${events.length}: ${ev.label}`);
+}
+
 /* ===== ОТРИСОВКА ===== */
 
 function drawChart() {
@@ -498,6 +592,27 @@ function drawChart() {
       compare: compareCtx,
       time: state.DATA.time,
     });
+  }
+
+  if (selectionBox && viewMode !== 'gauges') {
+    const x1 = Math.max(PAD.left, Math.min(w - PAD.right, selectionBox.x1));
+    const x2 = Math.max(PAD.left, Math.min(w - PAD.right, selectionBox.x2));
+    const left = Math.min(x1, x2);
+    const width = Math.abs(x2 - x1);
+    if (width > 0.5) {
+      ctx.fillStyle = 'rgba(255, 176, 32, 0.14)';
+      ctx.fillRect(left, PAD.top, width, h - PAD.top - PAD.bottom);
+      ctx.strokeStyle = 'rgba(255, 176, 32, 0.85)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(
+        Math.round(left) + 0.5,
+        PAD.top + 0.5,
+        Math.max(1, width - 1),
+        h - PAD.top - PAD.bottom - 1
+      );
+      ctx.setLineDash([]);
+    }
   }
 
   if (minimapCanvas) {
@@ -667,11 +782,16 @@ if (hkOverlay) hkOverlay.addEventListener('click', closeHotkeysModal);
 async function handleFileLoad(file, sourcePath = '', opts = {}) {
   if (!file) return;
   hideTooltip();
+  dragState = null;
+  selectionBox = null;
 
   const restoreSession = opts.restoreSession || null;
 
+  showParseProgress('Чтение лога: ' + (file.name || ''));
+
   try {
-    const data = await parseFile(file);
+    const data = await parseFile(file, { onProgress: updateParseProgress });
+    hideParseProgress();
 
     if (data.warnings && data.warnings.length) {
       data.warnings.forEach(w => console.warn('[parser]', w));
@@ -764,6 +884,7 @@ async function handleFileLoad(file, sourcePath = '', opts = {}) {
 
     showToast('Загружено: ' + file.name);
   } catch (e) {
+    hideParseProgress();
     console.error(e);
     alert('Ошибка: ' + e.message);
   }
@@ -771,8 +892,11 @@ async function handleFileLoad(file, sourcePath = '', opts = {}) {
 
 async function handleCompareFileLoad(file, sourcePath = '') {
   if (!file) return;
+  showParseProgress('Лог B: ' + (file.name || ''));
   try {
-    const dataB = await parseFile(file);
+    const dataB = await parseFile(file, { onProgress: updateParseProgress });
+    hideParseProgress();
+
     if (!dataB.time || dataB.time.length === 0) throw new Error('Файл B не содержит данных');
 
     const seriesByKey_B = prepareSeries(dataB, 'b');
@@ -788,6 +912,7 @@ async function handleCompareFileLoad(file, sourcePath = '') {
     });
     showToast('Лог B загружен: ' + file.name);
   } catch (e) {
+    hideParseProgress();
     console.error(e);
     alert('Ошибка загрузки лога B: ' + e.message);
   }
@@ -990,6 +1115,17 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Home') { e.preventDefault(); stopPlaying(); setFloatIndex(0); return; }
   if (e.code === 'End') { e.preventDefault(); stopPlaying(); setFloatIndex(getState().N - 1); return; }
 
+  if (e.code === 'BracketRight' || (e.code === 'KeyE' && !e.shiftKey)) {
+    e.preventDefault();
+    jumpToEvent(1);
+    return;
+  }
+  if (e.code === 'BracketLeft' || (e.code === 'KeyE' && e.shiftKey)) {
+    e.preventDefault();
+    jumpToEvent(-1);
+    return;
+  }
+
   const state = getState();
   if (state.viewMode !== 'gauges') {
     if (e.code === 'Equal' || e.code === 'NumpadAdd') { e.preventDefault(); $('zoomInBtn')?.click(); return; }
@@ -1047,9 +1183,31 @@ window.addEventListener('drop', (e) => {
   }
 });
 
-/* ===== СОБЫТИЯ МЫШИ НА ГРАФИКЕ ===== */
+/* ===== СОБЫТИЯ МЫШИ / POINTER НА ГРАФИКЕ ===== */
 
-holder.addEventListener('mousemove', (e) => {
+holder.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const state = getState();
+  if (state.N === 0 || state.viewMode === 'gauges') return;
+  if (e.target instanceof Element && e.target.closest('#deltaPanel')) return;
+
+  const rect = holder.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  if (x < PAD.left || x > rect.width - PAD.right) return;
+  if (y < PAD.top || y > rect.height - PAD.bottom) return;
+
+  dragState = {
+    pointerId: e.pointerId,
+    startX: x,
+    lastX: x,
+    moved: false,
+  };
+  selectionBox = null;
+  try { holder.setPointerCapture(e.pointerId); } catch {}
+});
+
+holder.addEventListener('pointermove', (e) => {
   const state = getState();
   if (state.N === 0 || state.viewMode === 'gauges') {
     hideTooltip();
@@ -1059,14 +1217,70 @@ holder.addEventListener('mousemove', (e) => {
     hideTooltip();
     return;
   }
+
+  const rect = holder.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+
+  if (dragState && dragState.pointerId === e.pointerId) {
+    dragState.lastX = x;
+    const dx = Math.abs(x - dragState.startX);
+    const dy = Math.abs(y - dragState.startY);
+    if (!dragState.moved && dx > 6 && dx > dy) {
+      dragState.moved = true;
+    }
+    if (dragState.moved) {
+      hideTooltip();
+      selectionBox = { x1: dragState.startX, x2: x };
+      requestAnimationFrame(drawChart);
+      return;
+    }
+  }
+
   updateTooltipAt(e.clientX, e.clientY);
 });
 
-holder.addEventListener('mouseleave', () => {
-  hideTooltip();
+const finishPointerDrag = (e) => {
+  if (!dragState) return;
+  if (e && e.pointerId !== dragState.pointerId) return;
+
+  const ds = dragState;
+  dragState = null;
+  try {
+    if (e) holder.releasePointerCapture(e.pointerId);
+  } catch {}
+
+  const state = getState();
+  const rect = holder.getBoundingClientRect();
+  const w = rect.width;
+
+  if (ds.moved && selectionBox) {
+    selectionBox = null;
+    if (state.N > 0 && state.viewMode !== 'gauges') {
+      const res = selectionZoomState(ds.startX, ds.lastX, w, PAD, state.N, state.panOffset, state.zoomFactor);
+      if (res) {
+        suppressCanvasClick = true;
+        setTimeout(() => { suppressCanvasClick = false; }, 250);
+        setState({ zoomFactor: res.zoomFactor, panOffset: res.panOffset });
+        if (zoomIndicator) zoomIndicator.textContent = res.zoomFactor.toFixed(1) + '×';
+      }
+    }
+    requestAnimationFrame(drawChart);
+  } else {
+    selectionBox = null;
+    requestAnimationFrame(drawChart);
+  }
+};
+
+holder.addEventListener('pointerup', finishPointerDrag);
+holder.addEventListener('pointercancel', finishPointerDrag);
+
+holder.addEventListener('pointerleave', () => {
+  if (!dragState) hideTooltip();
 });
 
 holder.addEventListener('click', (e) => {
+  if (suppressCanvasClick) return;
   const state = getState();
   if (state.N === 0 || state.viewMode === 'gauges') return;
   if (e.target instanceof Element && e.target.closest('#deltaPanel')) return;
@@ -1087,6 +1301,7 @@ holder.addEventListener('wheel', (e) => {
   if (state.N === 0 || state.viewMode === 'gauges') return;
   e.preventDefault();
   hideTooltip();
+  selectionBox = null;
   const rect = holder.getBoundingClientRect();
   const mouseX = e.clientX - rect.left;
   const result = zoomAtCursor(state.zoomFactor, state.panOffset, mouseX, rect.width, PAD, e.deltaY);
@@ -1097,12 +1312,14 @@ holder.addEventListener('wheel', (e) => {
 holder.ondblclick = () => {
   if (getState().viewMode === 'gauges') return;
   hideTooltip();
+  selectionBox = null;
   setState({ zoomFactor: 1, panOffset: 0 });
   zoomIndicator.textContent = '1.0×';
 };
 
 $('zoomInBtn').onclick = () => {
   hideTooltip();
+  selectionBox = null;
   const state = getState();
   const z = Math.min(50, state.zoomFactor * 1.4);
   const rect = holder.getBoundingClientRect();
@@ -1112,6 +1329,7 @@ $('zoomInBtn').onclick = () => {
 };
 $('zoomOutBtn').onclick = () => {
   hideTooltip();
+  selectionBox = null;
   const state = getState();
   const z = Math.max(0.1, state.zoomFactor / 1.4);
   const rect = holder.getBoundingClientRect();
@@ -1121,6 +1339,7 @@ $('zoomOutBtn').onclick = () => {
 };
 $('zoomResetBtn').onclick = () => {
   hideTooltip();
+  selectionBox = null;
   setState({ zoomFactor: 1, panOffset: 0 });
   zoomIndicator.textContent = '1.0×';
 };
