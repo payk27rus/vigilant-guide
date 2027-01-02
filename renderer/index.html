@@ -96,6 +96,29 @@
   </div>
 </div>
 
+<div class="em-overlay" id="presetModalOverlay"></div>
+<div class="em-modal" id="presetModal" style="width: min(420px, 92vw);">
+  <div class="em-hdr">
+    <div class="em-title"><span class="dot"></span>Сохранить пресет</div>
+    <div class="em-btns">
+      <button class="em-icon-btn" id="presetModalClose" title="Закрыть">✕</button>
+    </div>
+  </div>
+  <div class="em-body">
+    <div class="em-section">
+      <div class="em-section-title">Имя пресета</div>
+      <input type="text" id="presetNameInput" class="preset-name-input" placeholder="Например: ХХ, Разгон, Турбо" autocomplete="off">
+      <div class="em-hint" style="margin-top:8px;">
+        Активные каналы и порядок списка сохраняются по именам — пресет работает и на других логах.
+      </div>
+    </div>
+  </div>
+  <div class="em-footer">
+    <div class="em-hint">Если имя уже есть — пресет обновится.</div>
+    <button class="em-save" id="presetModalSave">Сохранить</button>
+  </div>
+</div>
+
 <div class="em-overlay" id="hkOverlay"></div>
 <div class="em-modal" id="hotkeysModal">
   <div class="em-hdr">
@@ -147,6 +170,11 @@
         <button class="zoom-btn" id="zoomOutBtn" title="Отдалить">−</button>
         <button class="zoom-btn reset" id="zoomResetBtn" title="Сбросить зум">1×</button>
       </div>
+    </div>
+    <div class="params-presets">
+      <select id="presetSelect" class="preset-select" title="Пресеты каналов"></select>
+      <button class="mini-btn" id="presetSaveBtn" title="Сохранить текущий набор каналов">💾</button>
+      <button class="mini-btn" id="presetDeleteBtn" title="Удалить выбранный пресет" disabled>✕</button>
     </div>
     <div class="params-list" id="paramsList"></div>
   </div>
