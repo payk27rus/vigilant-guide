@@ -5,20 +5,22 @@ import { toFloat32, toFloat64 } from './typed.mjs';
 
 export { parseMLG, parseCSV, parseMSL };
 
-export async function parseFile(file) {
+export async function parseFile(file, opts = {}) {
+  const { onProgress } = opts;
   const ext = file.name.split('.').pop().toLowerCase();
 
   switch (ext) {
     case 'mlg':
-      return parseMLG(await file.arrayBuffer());
+      return parseMLG(await file.arrayBuffer(), { onProgress });
 
     case 'csv':
-      return parseCSV(await file.text());
+      return parseCSV(await file.text(), { onProgress });
 
     case 'msl':
-      return parseMSL(await file.text());
+      return parseMSL(await file.text(), { onProgress });
 
     case 'json': {
+      if (onProgress) onProgress(0.1);
       const parsed = JSON.parse(await file.text());
 
       if (
@@ -28,6 +30,8 @@ export async function parseFile(file) {
       ) {
         throw new Error('JSON: ожидается { time: [...], series: [...] }');
       }
+
+      if (onProgress) onProgress(0.6);
 
       parsed.time = toFloat64(parsed.time);
 
@@ -39,6 +43,7 @@ export async function parseFile(file) {
         values: toFloat32(Array.isArray(s.values) ? s.values : []),
       }));
 
+      if (onProgress) onProgress(1);
       return parsed;
     }
 
