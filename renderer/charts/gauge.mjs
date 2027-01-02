@@ -6,6 +6,9 @@ const ATM_KPA = 101.325;
 const ZONE_WARN = 'rgba(255, 140, 0, 0.9)';
 const ZONE_DANGER = 'rgba(255, 42, 42, 0.95)';
 
+const ILLUM_GREEN = 'rgba(70, 255, 130, 0.85)';
+const ILLUM_GREEN_SOFT = 'rgba(70, 255, 130, 0.35)';
+
 export function niceStep(span, targetTicks = 5) {
   if (!isFinite(span) || span <= 0) return 1;
   const raw = span / targetTicks;
@@ -184,7 +187,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   ctx.font = `700 ${Math.max(9, R * 0.10)}px "Arial Narrow", "DIN Alternate", system-ui, sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#cfd6de';
+  ctx.fillStyle = '#bfe8cb';
   ctx.fillText(s.name, x + 16, titleY, cw - 22);
 
   // Тень под прибором
@@ -210,20 +213,47 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   ctx.fillStyle = bezelGrad;
   ctx.fill();
 
-  // Циферблат
+  // Циферблат с зелёной подсветкой
   const faceR = R * 0.86;
-  const faceGrad = ctx.createRadialGradient(cx, cy, faceR * 0.15, cx, cy, faceR);
-  faceGrad.addColorStop(0, '#101419');
-  faceGrad.addColorStop(0.7, '#07090c');
-  faceGrad.addColorStop(1, '#020304');
+  const faceGrad = ctx.createRadialGradient(cx, cy, faceR * 0.10, cx, cy, faceR);
+  faceGrad.addColorStop(0, '#0a2113');
+  faceGrad.addColorStop(0.55, '#06140b');
+  faceGrad.addColorStop(1, '#010302');
   ctx.beginPath();
   ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
   ctx.fillStyle = faceGrad;
   ctx.fill();
 
+  // Внутренняя зелёная подсветка по ободу циферблата
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, faceR * 0.96, 0, Math.PI * 2);
+  ctx.strokeStyle = severity === 'danger'
+    ? 'rgba(255, 42, 42, 0.45)'
+    : (severity === 'warn' ? 'rgba(255, 140, 0, 0.4)' : ILLUM_GREEN_SOFT);
+  ctx.lineWidth = Math.max(2, R * 0.035);
+  ctx.shadowColor = severity === 'danger'
+    ? 'rgba(255, 42, 42, 0.9)'
+    : (severity === 'warn' ? 'rgba(255, 140, 0, 0.8)' : 'rgba(70, 255, 130, 0.7)');
+  ctx.shadowBlur = R * 0.12;
+  ctx.stroke();
+  ctx.restore();
+
+  // Тонкая зелёная подсветка-градиент у центра
+  ctx.save();
+  const innerGlow = ctx.createRadialGradient(cx, cy, 0, cx, cy, faceR);
+  innerGlow.addColorStop(0, 'rgba(70, 255, 130, 0.16)');
+  innerGlow.addColorStop(0.55, 'rgba(70, 255, 130, 0.05)');
+  innerGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
   ctx.beginPath();
   ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.fillStyle = innerGlow;
+  ctx.fill();
+  ctx.restore();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(120, 255, 170, 0.18)';
   ctx.lineWidth = 1;
   ctx.stroke();
 
@@ -250,7 +280,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   // Фоновая дуга
   ctx.beginPath();
   ctx.arc(cx, cy, arcR, startA, endA);
-  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.strokeStyle = 'rgba(70, 255, 130, 0.14)';
   ctx.lineWidth = Math.max(3, R * 0.045);
   ctx.stroke();
 
@@ -295,10 +325,10 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
     ctx.moveTo(cx + cos * r0, cy + sin * r0);
     ctx.lineTo(cx + cos * r1, cy + sin * r1);
     if (isMajor) {
-      ctx.strokeStyle = '#e6eef7';
+      ctx.strokeStyle = '#d8ffe4';
       ctx.lineWidth = Math.max(1.6, R * 0.022);
     } else {
-      ctx.strokeStyle = 'rgba(200,210,220,0.45)';
+      ctx.strokeStyle = 'rgba(170, 255, 195, 0.45)';
       ctx.lineWidth = Math.max(0.8, R * 0.011);
     }
     ctx.stroke();
@@ -311,11 +341,11 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
           : Math.round(v).toString();
         ctx.save();
         ctx.font = `700 ${Math.max(8, R * 0.10)}px "Arial Narrow", "DIN Alternate", system-ui, sans-serif`;
-        ctx.fillStyle = '#dfe8f2';
+        ctx.fillStyle = '#b9ffcb';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 2;
+        ctx.shadowColor = 'rgba(70, 255, 130, 0.55)';
+        ctx.shadowBlur = 3;
         ctx.fillText(label, cx + cos * labelR, cy + sin * labelR);
         ctx.restore();
       }
@@ -417,7 +447,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   const valDigits = decideGaugeDigits(step, span);
   const valColor = severity === 'danger'
     ? '#ff3b1f'
-    : (severity === 'warn' ? '#ffb020' : '#e8f4ff');
+    : (severity === 'warn' ? '#ffb020' : '#b9ffcb');
 
   const valY = cy + R * 0.42;
   ctx.save();
@@ -425,10 +455,10 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = valColor;
-  if (severity) {
-    ctx.shadowColor = severity === 'danger' ? 'rgba(255,42,42,0.8)' : 'rgba(255,176,32,0.7)';
-    ctx.shadowBlur = 6;
-  }
+  ctx.shadowColor = severity === 'danger'
+    ? 'rgba(255,42,42,0.8)'
+    : (severity === 'warn' ? 'rgba(255,176,32,0.7)' : 'rgba(70,255,130,0.7)');
+  ctx.shadowBlur = 7;
   ctx.fillText(hasVal ? fmt(curVal, valDigits) : '—', cx, valY);
   ctx.restore();
 
@@ -448,7 +478,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
     ctx.font = `${Math.max(8, R * 0.11)}px "Arial Narrow", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(190,205,220,0.65)';
+    ctx.fillStyle = 'rgba(170, 255, 200, 0.65)';
     const unitY = hasCompare ? cy + R * 0.69 : cy + R * 0.57;
     ctx.fillText(s.unit, cx, unitY);
     ctx.restore();
@@ -459,7 +489,7 @@ function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
   ctx.font = `600 ${Math.max(6, R * 0.075)}px "Arial Narrow", system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillStyle = 'rgba(120, 255, 170, 0.35)';
   ctx.fillText('SPORT', cx, cy + R * 0.82);
   ctx.restore();
 }
