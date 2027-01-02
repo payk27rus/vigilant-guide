@@ -1,6 +1,11 @@
 import { interpolateValue } from './viewport.mjs';
 import { DEFAULT_THRESHOLDS } from '../core/config.mjs';
 
+const ATM_KPA = 101.325;
+
+const ZONE_WARN = 'rgba(255, 140, 0, 0.9)';
+const ZONE_DANGER = 'rgba(255, 42, 42, 0.95)';
+
 export function niceStep(span, targetTicks = 5) {
   if (!isFinite(span) || span <= 0) return 1;
   const raw = span / targetTicks;
@@ -46,17 +51,6 @@ export function decideGaugeDigits(step, span) {
   return 0;
 }
 
-const ZONE_GREEN = 'rgba(46, 204, 113, 0.38)';
-const ZONE_YELLOW = 'rgba(255, 193, 7, 0.42)';
-const ZONE_RED = 'rgba(231, 76, 60, 0.52)';
-const ATM_KPA = 101.325;
-
-function clampZone(from, to, min, max) {
-  const a = Math.max(min, from);
-  const b = Math.min(max, to);
-  return b > a ? [a, b] : null;
-}
-
 export function getGaugeZones(name, unit, min, max, thresholds = {}) {
   const t = { ...DEFAULT_THRESHOLDS, ...thresholds };
   const zones = [];
@@ -64,18 +58,17 @@ export function getGaugeZones(name, unit, min, max, thresholds = {}) {
   const n = name || '';
 
   const push = (from, to, color) => {
-    const z = clampZone(from, to, min, max);
-    if (z) zones.push({ from: z[0], to: z[1], color });
+    const a = Math.max(min, from);
+    const b = Math.min(max, to);
+    if (b > a) zones.push({ from: a, to: b, color });
   };
 
   if (/rpm|оборот/i.test(n)) {
     if (max >= 3500) {
-      const redline = t.rpmRedline > 0
-        ? t.rpmRedline
-        : (max >= 7000 ? 6500 : max * 0.9);
+      const redline = t.rpmRedline > 0 ? t.rpmRedline : (max >= 7000 ? 6500 : max * 0.9);
       const warnLine = redline * 0.86;
-      push(warnLine, redline, ZONE_YELLOW);
-      push(redline, max, ZONE_RED);
+      push(warnLine, redline, ZONE_WARN);
+      push(redline, max, ZONE_DANGER);
     }
     return zones;
   }
@@ -84,36 +77,31 @@ export function getGaugeZones(name, unit, min, max, thresholds = {}) {
     const isF = /°?\s*f\b|fahrenheit/i.test(u);
     const warn = isF ? t.coolantWarn * 9 / 5 + 32 : t.coolantWarn;
     const danger = isF ? t.coolantDanger * 9 / 5 + 32 : t.coolantDanger;
-    push(isF ? 140 : 60, warn, ZONE_GREEN);
-    push(warn, danger, ZONE_YELLOW);
-    push(danger, max, ZONE_RED);
+    push(warn, danger, ZONE_WARN);
+    push(danger, max, ZONE_DANGER);
     return zones;
   }
 
   if (/knock/i.test(n)) {
-    push(0, t.knockWarn, ZONE_GREEN);
-    push(t.knockWarn, t.knockDanger, ZONE_YELLOW);
-    push(t.knockDanger, max, ZONE_RED);
+    push(t.knockWarn, t.knockDanger, ZONE_WARN);
+    push(t.knockDanger, max, ZONE_DANGER);
     return zones;
   }
 
   if (/duty/i.test(n)) {
-    push(0, t.dutyWarn, ZONE_GREEN);
-    push(t.dutyWarn, t.dutyDanger, ZONE_YELLOW);
-    push(t.dutyDanger, max, ZONE_RED);
+    push(t.dutyWarn, t.dutyDanger, ZONE_WARN);
+    push(t.dutyDanger, max, ZONE_DANGER);
     return zones;
   }
 
   if (/afr|wideband|lambda/i.test(n)) {
     if (max <= 2.5) {
-      push(0.85, 1.0, ZONE_GREEN);
-      push(1.03, 1.15, ZONE_YELLOW);
-      push(1.15, max, ZONE_RED);
+      push(1.03, 1.15, ZONE_WARN);
+      push(1.15, max, ZONE_DANGER);
     } else {
-      push(10.5, 14.7, ZONE_GREEN);
-      push(15.0, t.afrLean, ZONE_YELLOW);
-      push(t.afrLean, max, ZONE_RED);
-      if (min < t.afrRich) push(min, t.afrRich, ZONE_YELLOW);
+      push(15.0, t.afrLean, ZONE_WARN);
+      push(t.afrLean, max, ZONE_DANGER);
+      if (min < t.afrRich) push(min, t.afrRich, ZONE_WARN);
     }
     return zones;
   }
@@ -123,21 +111,13 @@ export function getGaugeZones(name, unit, min, max, thresholds = {}) {
     const isBar = /bar|бар/i.test(u) || (max > 0.5 && max < 3.5);
     const isBoost = /boost|наддув/i.test(n);
     const absAdd = isBoost ? 0 : ATM_KPA;
-
     let warn = t.boostOverWarn + absAdd;
     let danger = t.boostOverDanger + absAdd;
-
-    if (isPsi) {
-      warn /= 6.89476;
-      danger /= 6.89476;
-    } else if (isBar) {
-      warn /= 100;
-      danger /= 100;
-    }
-
+    if (isPsi) { warn /= 6.89476; danger /= 6.89476; }
+    else if (isBar) { warn /= 100; danger /= 100; }
     if (danger > min && warn < max) {
-      push(warn, danger, ZONE_YELLOW);
-      push(danger, max, ZONE_RED);
+      push(warn, danger, ZONE_WARN);
+      push(danger, max, ZONE_DANGER);
     }
     return zones;
   }
@@ -145,15 +125,15 @@ export function getGaugeZones(name, unit, min, max, thresholds = {}) {
   return zones;
 }
 
-function roundRectPath(ctx, x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
+function getSeverity(zones, value) {
+  let sev = null;
+  for (const z of zones) {
+    if (value >= z.from && value <= z.to) {
+      if (z.color === ZONE_DANGER) return 'danger';
+      if (z.color === ZONE_WARN) sev = 'warn';
+    }
+  }
+  return sev;
 }
 
 function fmt(v, digits) {
@@ -177,177 +157,311 @@ function chooseGrid(count, w, h) {
 }
 
 function drawGauge(ctx, x, y, cw, ch, s, N, currentFloatIndex, thresholds) {
-  ctx.fillStyle = '#0e1218';
-  roundRectPath(ctx, x + 4, y + 4, cw - 8, ch - 8, 8);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-  ctx.lineWidth = 1;
-  roundRectPath(ctx, x + 4.5, y + 4.5, cw - 9, ch - 9, 8);
-  ctx.stroke();
+  const isRpm = /rpm|оборот/i.test(s.name || '');
+  const targetTicks = isRpm ? 8 : 5;
+  const { min, max, step } = niceScale(s.min, s.max, targetTicks);
+  const span = max - min || 1;
 
-  const titleY = y + 18;
+  const curVal = interpolateValue(s.values, currentFloatIndex, N);
+  const hasVal = curVal !== null && Number.isFinite(curVal);
+  const zones = getGaugeZones(s.name, s.unit, min, max, thresholds);
+  const severity = hasVal ? getSeverity(zones, curVal) : null;
+
+  const headerH = 18;
+  const availH = ch - headerH - 4;
   const cx = x + cw / 2;
-  const cy = y + ch * 0.54;
-  const R = Math.max(28, Math.min(cw * 0.37, ch * 0.34, 130));
+  const cy = y + headerH + availH / 2;
+  const R = Math.max(26, Math.min(cw * 0.43, availH * 0.46, 140));
 
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.font = `600 ${R < 42 ? 10 : 11.5}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-
-  const dotX = x + 14;
+  // Заголовок
+  const titleY = y + 10;
+  const dotR = Math.max(2, R * 0.028);
   ctx.fillStyle = s.color;
   ctx.beginPath();
-  ctx.arc(dotX, titleY, 3.5, 0, Math.PI * 2);
+  ctx.arc(x + 10, titleY, dotR, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#c9d1d9';
-  ctx.fillText(s.name, dotX + 9, titleY, cw - 30);
+  ctx.font = `700 ${Math.max(9, R * 0.10)}px "Arial Narrow", "DIN Alternate", system-ui, sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#cfd6de';
+  ctx.fillText(s.name, x + 16, titleY, cw - 22);
 
-  const { min, max, step } = niceScale(s.min, s.max, 5);
-  const span = max - min || 1;
+  // Тень под прибором
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.85)';
+  ctx.shadowBlur = R * 0.14;
+  ctx.shadowOffsetY = R * 0.05;
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = '#06080b';
+  ctx.fill();
+  ctx.restore();
+
+  // Металлический обод
+  const bezelGrad = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R);
+  bezelGrad.addColorStop(0, '#5c636c');
+  bezelGrad.addColorStop(0.22, '#1b1f24');
+  bezelGrad.addColorStop(0.5, '#3c424a');
+  bezelGrad.addColorStop(0.78, '#111418');
+  bezelGrad.addColorStop(1, '#282d33');
+  ctx.beginPath();
+  ctx.arc(cx, cy, R, 0, Math.PI * 2);
+  ctx.fillStyle = bezelGrad;
+  ctx.fill();
+
+  // Циферблат
+  const faceR = R * 0.86;
+  const faceGrad = ctx.createRadialGradient(cx, cy, faceR * 0.15, cx, cy, faceR);
+  faceGrad.addColorStop(0, '#101419');
+  faceGrad.addColorStop(0.7, '#07090c');
+  faceGrad.addColorStop(1, '#020304');
+  ctx.beginPath();
+  ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
+  ctx.fillStyle = faceGrad;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  // Красное свечение при опасности
+  if (severity === 'danger') {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, R * 1.015, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 42, 42, 0.55)';
+    ctx.lineWidth = Math.max(2, R * 0.035);
+    ctx.shadowColor = 'rgba(255, 42, 42, 0.9)';
+    ctx.shadowBlur = R * 0.14;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   const startA = Math.PI * 0.75;
   const endA = Math.PI * 2.25;
   const sweep = endA - startA;
   const angleFor = v => startA + ((Math.max(min, Math.min(max, v)) - min) / span) * sweep;
 
-  const arcR = R * 0.82;
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = Math.max(5, R * 0.075);
+  const arcR = faceR * 0.82;
+
+  // Фоновая дуга
   ctx.beginPath();
   ctx.arc(cx, cy, arcR, startA, endA);
+  ctx.strokeStyle = 'rgba(255,255,255,0.05)';
+  ctx.lineWidth = Math.max(3, R * 0.045);
   ctx.stroke();
 
-  const zones = getGaugeZones(s.name, s.unit, min, max, thresholds);
+  // Цветные зоны
   for (const z of zones) {
     const a0 = angleFor(z.from);
     const a1 = angleFor(z.to);
     if (a1 <= a0) continue;
-    ctx.strokeStyle = z.color;
-    ctx.lineWidth = Math.max(5, R * 0.075);
+    ctx.save();
+    if (z.color === ZONE_DANGER) {
+      ctx.shadowColor = 'rgba(255, 42, 42, 0.85)';
+      ctx.shadowBlur = R * 0.07;
+    }
     ctx.beginPath();
     ctx.arc(cx, cy, arcR, a0, a1);
+    ctx.strokeStyle = z.color;
+    ctx.lineWidth = Math.max(4, R * 0.06);
+    ctx.lineCap = 'butt';
     ctx.stroke();
+    ctx.restore();
   }
 
+  // Деления и подписи
   const tickCount = Math.round((max - min) / step);
   const minorStep = step / 2;
-  const showLabels = R >= 40 && tickCount <= 12;
-  const labelSkip = tickCount > 7 ? 2 : 1;
+  const majorLen = Math.max(5, R * 0.10);
+  const minorLen = Math.max(2.5, R * 0.05);
+  const labelR = arcR - Math.max(10, R * 0.18);
+  const showLabels = R >= 34 && tickCount <= 12;
+  const labelSkip = tickCount > 8 ? 2 : 1;
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = `${R < 42 ? 8 : 9}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-
-  let ti = 0;
+  let majorIdx = 0;
   for (let v = min; v <= max + step * 0.001; v += minorStep) {
     const isMajor = Math.abs(v / step - Math.round(v / step)) < 1e-6;
     const ang = angleFor(v);
     const cos = Math.cos(ang), sin = Math.sin(ang);
 
-    const r0 = arcR - Math.max(3, R * 0.06);
-    const r1 = arcR + Math.max(4, R * 0.09);
-    ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.45)' : 'rgba(255,255,255,0.18)';
-    ctx.lineWidth = isMajor ? 1.3 : 0.8;
+    const r0 = arcR - Math.max(2, R * 0.035);
+    const r1 = arcR + (isMajor ? majorLen : minorLen);
+
     ctx.beginPath();
     ctx.moveTo(cx + cos * r0, cy + sin * r0);
     ctx.lineTo(cx + cos * r1, cy + sin * r1);
+    if (isMajor) {
+      ctx.strokeStyle = '#e6eef7';
+      ctx.lineWidth = Math.max(1.6, R * 0.022);
+    } else {
+      ctx.strokeStyle = 'rgba(200,210,220,0.45)';
+      ctx.lineWidth = Math.max(0.8, R * 0.011);
+    }
     ctx.stroke();
 
     if (isMajor) {
-      if (showLabels && (ti % labelSkip === 0)) {
-        const lr = arcR - Math.max(11, R * 0.17);
+      if (showLabels && (majorIdx % labelSkip === 0)) {
         const digits = decideGaugeDigits(step, span);
-        const label = Math.abs(step) < 1 ? v.toFixed(Math.min(2, Math.max(1, digits))) : Math.round(v).toString();
-        ctx.fillStyle = 'rgba(201,209,217,0.72)';
-        ctx.fillText(label, cx + cos * lr, cy + sin * lr);
+        const label = Math.abs(step) < 1
+          ? v.toFixed(Math.min(2, Math.max(1, digits)))
+          : Math.round(v).toString();
+        ctx.save();
+        ctx.font = `700 ${Math.max(8, R * 0.10)}px "Arial Narrow", "DIN Alternate", system-ui, sans-serif`;
+        ctx.fillStyle = '#dfe8f2';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0,0,0,0.85)';
+        ctx.shadowBlur = 2;
+        ctx.fillText(label, cx + cos * labelR, cy + sin * labelR);
+        ctx.restore();
       }
-      ti++;
+      majorIdx++;
     }
   }
 
-  if (isFinite(s.max) && s.max > min && s.max <= max + span * 0.01) {
+  // Peak hold
+  if (Number.isFinite(s.max) && s.max >= min && s.max <= max && s.max > min) {
     const pa = angleFor(s.max);
-    const pr = arcR + Math.max(5, R * 0.1);
+    const pr = arcR + Math.max(4, R * 0.09);
     const px = cx + Math.cos(pa) * pr;
     const py = cy + Math.sin(pa) * pr;
-    ctx.fillStyle = '#ffb020';
+    ctx.save();
+    ctx.fillStyle = '#ff9a1f';
+    ctx.shadowColor = 'rgba(255, 154, 31, 0.8)';
+    ctx.shadowBlur = 4;
     ctx.beginPath();
-    ctx.arc(px, py, Math.max(2, R * 0.03), 0, Math.PI * 2);
+    ctx.arc(px, py, Math.max(2, R * 0.025), 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
-  const curVal = interpolateValue(s.values, currentFloatIndex, N);
-  const valDigits = decideGaugeDigits(step, span);
-  const hasVal = curVal !== null && isFinite(curVal);
+  // Стрелка B (сравнение)
+  const hasCompare = s.compareValue !== undefined && s.compareValue !== null && Number.isFinite(s.compareValue);
+  if (hasCompare) {
+    const angB = angleFor(s.compareValue);
+    const cosB = Math.cos(angB), sinB = Math.sin(angB);
+    const tipRB = arcR - Math.max(4, R * 0.06);
+    const tailRB = -R * 0.06;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(78, 201, 255, 0.9)';
+    ctx.lineWidth = Math.max(1.5, R * 0.022);
+    ctx.shadowColor = 'rgba(78, 201, 255, 0.7)';
+    ctx.shadowBlur = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + cosB * tailRB, cy + sinB * tailRB);
+    ctx.lineTo(cx + cosB * tipRB, cy + sinB * tipRB);
+    ctx.stroke();
+    ctx.restore();
+  }
 
-  const hasCompare = s.compareValue !== undefined && s.compareValue !== null && isFinite(s.compareValue);
-
-  // Основная стрелка A
+  // Основная стрелка
   if (hasVal) {
     const ang = angleFor(curVal);
     const cos = Math.cos(ang), sin = Math.sin(ang);
-    const tipR = arcR - Math.max(6, R * 0.06);
-    const tailR = -R * 0.12;
-    const halfBase = Math.max(2.2, R * 0.045);
+    const tipR = arcR - Math.max(4, R * 0.05);
+    const tailR = -R * 0.14;
+    const halfBase = Math.max(2, R * 0.042);
 
-    ctx.fillStyle = s.color;
+    ctx.save();
+    ctx.shadowColor = severity === 'danger'
+      ? 'rgba(255,42,42,0.9)'
+      : (severity === 'warn' ? 'rgba(255,140,0,0.8)' : 'rgba(255,80,30,0.65)');
+    ctx.shadowBlur = R * 0.08;
+    ctx.fillStyle = severity === 'danger'
+      ? '#ff2a2a'
+      : (severity === 'warn' ? '#ff8c00' : '#ff4d1a');
     ctx.beginPath();
     ctx.moveTo(cx + cos * tipR, cy + sin * tipR);
     ctx.lineTo(cx + cos * tailR - sin * halfBase, cy + sin * tailR + cos * halfBase);
     ctx.lineTo(cx + cos * tailR + sin * halfBase, cy + sin * tailR - cos * halfBase);
     ctx.closePath();
     ctx.fill();
-  }
+    ctx.restore();
 
-  // Вторая стрелка B (тонкая голубая)
-  if (hasCompare) {
-    const angB = angleFor(s.compareValue);
-    const cosB = Math.cos(angB), sinB = Math.sin(angB);
-    const tipRB = arcR - Math.max(6, R * 0.08);
-    const tailRB = -R * 0.06;
-    ctx.strokeStyle = 'rgba(78, 201, 255, 0.9)';
-    ctx.lineWidth = Math.max(1.5, R * 0.025);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = Math.max(0.7, R * 0.008);
     ctx.beginPath();
-    ctx.moveTo(cx + cosB * tailRB, cy + sinB * tailRB);
-    ctx.lineTo(cx + cosB * tipRB, cy + sinB * tipRB);
+    ctx.moveTo(cx + cos * tipR, cy + sin * tipR);
+    ctx.lineTo(cx + cos * tailR, cy + sin * tailR);
     ctx.stroke();
+    ctx.restore();
   }
 
   // Ступица
-  ctx.fillStyle = '#1b222c';
+  const hubR = R * 0.125;
+  const hubGrad = ctx.createRadialGradient(cx - hubR * 0.3, cy - hubR * 0.3, hubR * 0.1, cx, cy, hubR);
+  hubGrad.addColorStop(0, '#737a84');
+  hubGrad.addColorStop(0.55, '#2b3036');
+  hubGrad.addColorStop(1, '#0b0d10');
   ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(6, R * 0.11), 0, Math.PI * 2);
+  ctx.arc(cx, cy, hubR, 0, Math.PI * 2);
+  ctx.fillStyle = hubGrad;
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.fillStyle = s.color;
   ctx.beginPath();
-  ctx.arc(cx, cy, Math.max(2.2, R * 0.045), 0, Math.PI * 2);
+  ctx.arc(cx, cy, hubR * 0.36, 0, Math.PI * 2);
+  ctx.fillStyle = '#080a0d';
   ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+  ctx.stroke();
 
-  // Цифровое значение A
-  const valY = cy + R * 0.62;
+  // Цифровое значение
+  const valDigits = decideGaugeDigits(step, span);
+  const valColor = severity === 'danger'
+    ? '#ff3b1f'
+    : (severity === 'warn' ? '#ffb020' : '#e8f4ff');
+
+  const valY = cy + R * 0.42;
+  ctx.save();
+  ctx.font = `700 ${Math.max(13, R * 0.28)}px "DIN Alternate", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = hasVal ? '#e6edf3' : '#586069';
-  ctx.font = `700 ${Math.max(13, R * 0.26)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  ctx.fillStyle = valColor;
+  if (severity) {
+    ctx.shadowColor = severity === 'danger' ? 'rgba(255,42,42,0.8)' : 'rgba(255,176,32,0.7)';
+    ctx.shadowBlur = 6;
+  }
   ctx.fillText(hasVal ? fmt(curVal, valDigits) : '—', cx, valY);
+  ctx.restore();
 
   if (hasCompare) {
+    ctx.save();
+    ctx.font = `600 ${Math.max(8, R * 0.115)}px "Arial Narrow", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = '#4ec9ff';
-    ctx.font = `${Math.max(8, R * 0.11)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-    ctx.fillText(`B: ${fmt(s.compareValue, valDigits)}`, cx, valY + Math.max(9, R * 0.17));
+    ctx.fillText(`B ${fmt(s.compareValue, valDigits)}`, cx, cy + R * 0.57);
+    ctx.restore();
   }
 
+  // Единицы
   if (s.unit) {
-    ctx.fillStyle = '#8b949e';
-    ctx.font = `${Math.max(9, R * 0.12)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-    const unitOffset = hasCompare ? Math.max(18, R * 0.32) : Math.max(10, R * 0.2);
-    ctx.fillText(s.unit, cx, valY + unitOffset);
+    ctx.save();
+    ctx.font = `${Math.max(8, R * 0.11)}px "Arial Narrow", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(190,205,220,0.65)';
+    const unitY = hasCompare ? cy + R * 0.69 : cy + R * 0.57;
+    ctx.fillText(s.unit, cx, unitY);
+    ctx.restore();
   }
+
+  // Небольшая надпись в стиле серии
+  ctx.save();
+  ctx.font = `600 ${Math.max(6, R * 0.075)}px "Arial Narrow", system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillText('SPORT', cx, cy + R * 0.82);
+  ctx.restore();
 }
 
 export function renderGauges(ctx, opts) {
