@@ -43,7 +43,17 @@ async function ensureWorker() {
   worker = new Worker(blobUrl, { type: 'module' });
 
   worker.onmessage = (ev) => {
-    const { id, ok, result, error } = ev.data;
+    const data = ev.data || {};
+
+    if (typeof data.progress === 'number') {
+      const p = pending.get(data.id);
+      if (p && p.onProgress) {
+        try { p.onProgress(data.progress); } catch {}
+      }
+      return;
+    }
+
+    const { id, ok, result, error } = data;
     const p = pending.get(id);
     if (!p) return;
     clearTimeout(p.timer);
@@ -67,7 +77,7 @@ async function ensureWorker() {
   return worker;
 }
 
-async function send(msg, transfer) {
+async function send(msg, transfer, onProgress) {
   const w = await ensureWorker();
   const id = nextId++;
 
@@ -79,43 +89,48 @@ async function send(msg, transfer) {
       }
     }, WORKER_TIMEOUT_MS);
 
-    pending.set(id, { resolve, reject, timer });
+    pending.set(id, { resolve, reject, timer, onProgress });
     w.postMessage({ id, ...msg }, transfer || []);
   });
 }
 
-async function parseFileAsync(file) {
+async function parseFileAsync(file, opts = {}) {
+  const { onProgress } = opts;
   const ext = file.name.split('.').pop().toLowerCase();
 
   if (ext === 'mlg') {
+    if (onProgress) onProgress(0.02);
     const buf = await file.arrayBuffer();
-    return send({ kind: 'parse', ext, buffer: buf }, [buf]);
+    if (onProgress) onProgress(0.05);
+    return send({ kind: 'parse', ext, buffer: buf }, [buf], onProgress);
   }
 
   if (ext === 'csv' || ext === 'msl' || ext === 'json') {
+    if (onProgress) onProgress(0.02);
     const text = await file.text();
-    return send({ kind: 'parse', ext, text });
+    if (onProgress) onProgress(0.05);
+    return send({ kind: 'parse', ext, text }, [], onProgress);
   }
 
   throw new Error('Формат не поддерживается: .' + ext);
 }
 
-async function parseMsqAsync(text) {
-  return send({ kind: 'msq', text });
+async function parseMsqAsync(text, opts = {}) {
+  return send({ kind: 'msq', text }, [], opts.onProgress);
 }
 
-export async function parseFile(file) {
+export async function parseFile(file, opts = {}) {
   try {
-    return await parseFileAsync(file);
+    return await parseFileAsync(file, opts);
   } catch (e) {
     console.warn('[client] worker failed, fallback to main thread:', e.message);
-    return parseFileSync(file);
+    return parseFileSync(file, opts);
   }
 }
 
-export async function parseMsq(text) {
+export async function parseMsq(text, opts = {}) {
   try {
-    return await parseMsqAsync(text);
+    return await parseMsqAsync(text, opts);
   } catch (e) {
     console.warn('[client] worker failed for MSQ, fallback:', e.message);
     const { parseMSQ } = await import('./msq.mjs');
