@@ -1117,17 +1117,6 @@ h1 span {
   cursor: pointer;
 }
 
-.pan-slider-wrap {
-  display: none;
-  align-items: center;
-  padding: 2px 4px;
-}
-
-.pan-slider-wrap input {
-  width: 100%;
-  accent-color: var(--accent);
-}
-
 /* ===== ПРАВАЯ ПАНЕЛЬ ===== */
 .readouts {
   background: var(--panel);
