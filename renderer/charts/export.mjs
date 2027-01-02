@@ -8,6 +8,7 @@ import {
   interpolateValue, findFloatIndexForTimeIn,
 } from './viewport.mjs';
 import { findMatchingSeriesByName, interpolateTimeAt } from '../core/compare.mjs';
+import { DEFAULT_THRESHOLDS } from '../core/config.mjs';
 
 const BG_COLOR = '#0a0c10';
 const PANEL_COLOR = '#0e1218';
@@ -245,7 +246,7 @@ export async function buildChartPng(state, opts = {}) {
     compareFileName = '', DATA_B, N_B = 0, seriesByKey_B = {},
   } = state;
 
-  const thresholds = ENGINE_CONFIG?.thresholds || {};
+  const thresholds = ENGINE_CONFIG?.thresholds || DEFAULT_THRESHOLDS;
   const exportPad = { top: 12, right: 16, bottom: 22, left: 16 };
   const chartW = width - 24;
 
@@ -402,6 +403,7 @@ export async function buildChartPng(state, opts = {}) {
         cursorA, cursorB, events,
         compare: compareCtx,
         time: DATA.time,
+        thresholds,
       });
     } else {
       const seriesForRender = baseSeries.map(s => ({
